@@ -1,0 +1,26 @@
+# Run from the SDK root: conda env create -f environment.yml
+# Keep this file ASCII for Windows Conda installations using a legacy locale.
+# Conda runs the editable pip install relative to this file's directory.
+name: Adsdk_ur
+channels:
+  - conda-forge
+  - nodefaults
+dependencies:
+  - python=3.11
+  - numpy
+  # Use pthreads OpenBLAS; MKL/OpenMP BLAS conflicts with Windows PyTorch DLLs.
+  - libblas=*=*openblas
+  - libcblas=*=*openblas
+  - liblapack=*=*openblas
+  - libopenblas=*=*pthreads*
+  - scipy
+  - matplotlib
+  - pyserial
+  - tk
+  - certifi
+  - pytest
+  - pip
+  - setuptools>=77
+  - wheel
+  - pip:
+      - -e .

@@ -25,6 +25,8 @@ def main(args):
                                       model_format=args.model_format,
                                       base_link=args.base_link, 
                                       end_link=args.end_link)
+    if not robot.is_connected():
+        raise SystemExit(1)
 
     robot_model = robot.robot_model
     

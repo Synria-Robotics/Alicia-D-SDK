@@ -1,10 +1,10 @@
 [build-system]
-requires = ["setuptools>=64", "wheel"]
+requires = ["setuptools>=77", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "alicia_d_sdk"
-version = "6.1.0"
+dynamic = ["version"]
 description = "Python SDK for controlling the Synria Robotics Alicia-D series robotic arms."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -38,15 +38,18 @@ dependencies = [
     "websockets==13.1",
     "pythoncrc",
     "pycrc",
-    "synriard>=1.2.2,<2.0",
-    "synria-robocore[torch]>=2.5.0rc3",
+    "synriard==1.2.4",
+    "synria-robocore[torch]==2.5.0rc4",
 ]
 
 [project.urls]
 Homepage = "https://github.com/Synria-Robotics/Alicia-D-SDK"
 
 [tool.setuptools]
-# Automatically find all packages and subpackages, excluding examples
-packages = {find = {exclude = ["examples*"]}}
+# Ship the SDK source package; examples, tests and local tools stay in the repository.
+packages = {find = {include = ["alicia_d_sdk*"]}}
 # Set to true so config files inside the package are included
 include-package-data = true
+
+[tool.setuptools.dynamic]
+version = {attr = "alicia_d_sdk._version.__version__"}

@@ -1,3 +1,5 @@
+## @file
+## @brief 面向用户的高层机械臂API。
 # Copyright (c) 2025 Synria Robotics Co., Ltd.
 # Licensed under the MIT License.
 #
@@ -20,7 +22,14 @@ from alicia_d_sdk.utils import logger
 from alicia_d_sdk.hardware.data_parser import JointState
 from alicia_d_sdk.hardware import ServoDriver
 import robocore as rc
-from synriard import get_model_path
+def get_model_path(*args, **kwargs):
+    """@brief 通过模型资源包解析机械臂模型路径。
+    @param args 入口已解析参数或协议规定的参数载荷，结构由本函数所属接口定义。
+    @param kwargs 透传给被调用模型或业务函数的命名参数。
+    @return 模型资源文件的路径。
+    """
+    from synriard import get_model_path as resolve_model_path
+    return resolve_model_path(*args, **kwargs)
 from robocore.transform import matrix_to_euler, matrix_to_quaternion
 from robocore.utils.backend import to_numpy
 from robocore.kinematics import forward_kinematics
@@ -31,6 +40,7 @@ import json
 import numpy as np
 from typing import List, Optional, Dict, Union, Tuple, Any, Literal
 import time
+import warnings
 import os
 os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
 
@@ -715,27 +725,83 @@ class SynriaRobotAPI:
             logger.error("command parameter must be 'on' or 'off'")
             return False
 
-    def zero_calibration(self) -> bool:
-        """Execute zero position calibration procedure.
-
-        :return: True if calibration successful
+    def get_current_feedback(self, timeout: float = 1.0, *, version: int = 2) -> Optional[Dict]:
+        """@brief 读取六轴实测电流、位置和板端状态。
+        @param timeout 查询等待秒数。
+        @param version 反馈版本2或3，3包含J1隔离状态。
+        @return 当前反馈字典，超时返回None。
         """
-        logger.warning("This operation is irreversible and will change the factory zero position, please operate with caution")
-        logger.info("Starting zero calibration, robot arm will lose torque")
-        logger.info("Press Enter to continue, Ctrl+C to cancel...")
+        return self.servo_driver.get_current_feedback(timeout=timeout, version=version)
+
+    def clear_fault_isolation(self, timeout: float = 3.0) -> Dict:
+        """@brief 发送J1故障隔离清除并返回固件业务结果。
+        @param timeout 恢复事务等待秒数。
+        @return 当前无故障、清除完成、故障仍存在或恢复失败的结果字典。
+        """
+        return self.servo_driver.clear_fault_isolation(timeout=timeout)
+
+    def set_gravity_compensation(self, enabled: bool, timeout: float = 1.0) -> Optional[Dict]:
+        """@brief 启用或停止板端重力补偿。
+        @param enabled 是否启用重力补偿。
+        @param timeout 请求等待秒数。
+        @return 固件事务结果，发送失败或超时返回None。
+        """
+        return self.servo_driver.set_gravity_compensation(enabled, timeout=timeout)
+
+    def get_gravity_compensation_status(self, timeout: float = 1.0) -> Optional[Dict]:
+        """@brief 读取板端重力补偿状态及兼容电流输出字段。
+        @param timeout 查询等待秒数。
+        @return 补偿状态字典，超时返回None。
+        """
+        return self.servo_driver.get_gravity_compensation_status(timeout=timeout)
+
+    def hls_zero_calibration_status(self, timeout: float = 1.0) -> Dict:
+        """@brief 只读查询HLS永久调零状态；原始位置必须结合pre/post有效掩码。
+        @param timeout 本次等待上限，单位s；超时不代表设备动作已撤销。
+        @return 当前永久零位能力、锁定和事务状态字典。
+        """
+        return self.servo_driver.hls_zero_calibration_status(timeout=timeout)
+
+    def hls_zero_calibrate(self, timeout: float = 30.0) -> Dict:
+        """@brief 安全HLS整臂永久调零事务，返回板端终态而非串口发送结果。
+        @param timeout 本次等待上限，单位s；超时不代表设备动作已撤销。
+        @return 本次单次零位事务的终态字典，失败时不表示可自动重发。
+
+        调用前须人工确认已可靠支撑在URDF零姿态，且已显式设置POSITION、
+        关闭扭矩和电流输出。本入口不切模式、不改扭矩；不支持03/01的旧固件
+        会在写入前超时退出。FAILED字典的completed=False，超时抛出包含最后
+        状态的异常，不能据此重发。成功也保持关闭扭矩，重新使能必须人工决定。
+        """
+        return self.servo_driver.hls_zero_calibrate(timeout=timeout)
+
+    def zero_calibration(self) -> bool:
+        """Execute the legacy interactive zero position calibration procedure.
+
+        :return: True if HLS firmware confirms completion. The legacy standard
+                 protocol cannot confirm a permanent write and returns False.
+
+        Support the arm and confirm mechanical zero before writing. Torque
+        remains disabled. Query the device before taking further action.
+        """
+        warnings.warn("zero_calibration已弃用；HLS请显式使用hls_zero_calibrate，调零后不再自动使能扭矩",
+                      DeprecationWarning, stacklevel=2)
+        robot_type = self._robot_type()
+        if robot_type not in ("leader", "follower"):
+            logger.warning("无法确认机械臂类型，拒绝使用旧调零写入")
+            return False
+        logger.warning("永久调零将修改内部零点；必须可靠支撑并确认URDF零姿态，完成后保持失能")
+        logger.info("按Enter确认关闭扭矩，Ctrl+C取消")
         input()
         if not self.torque_control('off'):
-            logger.error("Failed to disable torque")
+            logger.warning("关闭扭矩失败")
             return False
-        logger.info("Please manually drag the robot arm to zero position, then press Enter to continue...")
+        logger.info("请人工确认全部关节已可靠支撑在URDF零姿态，按Enter确认永久写入")
         input()
-
-        if not self.servo_driver.acquire_info("zero_cali", wait=True, timeout=2.0):
-            logger.error("Zero calibration failed")
-            return False
-        time.sleep(0.1)
-        self.servo_driver.acquire_info("torque_on", wait=True, timeout=1.0)
-        return True
+        if robot_type == "leader":
+            return bool(self.hls_zero_calibrate()["completed"])
+        sent = self.servo_driver.acquire_info("zero_cali", wait=False)
+        logger.warning(f"旧操作臂调零请求发送结果={sent}，协议无法确认完成；保持失能，勿因返回False重发")
+        return False
 
     def print_state(self, continuous: bool = False, output_format: str = "deg", fps: float = 200.0):
         """Print current robot state.
@@ -832,6 +898,7 @@ class SynriaRobotAPI:
                                tolerance: float,
                                timeout: float,
                                log_prefix: str = "等待关节接近目标") -> bool:
+        # If no joint target is specified, there is nothing to wait for.
         """Wait until all joints reach target angles.
 
         :param target_joints: Target joint angles in radians. If None, returns True immediately
@@ -840,7 +907,6 @@ class SynriaRobotAPI:
         :param log_prefix: Log message prefix
         :return: True if target reached, False if timeout
         """
-        # If no joint target is specified, there is nothing to wait for.
         if target_joints is None:
             logger.debug("No joint target specified, skip joint waiting.")
             return True
@@ -885,6 +951,7 @@ class SynriaRobotAPI:
         return self.robot_type
 
     def _get_gripper_type_with_cache(self, timeout: float = 1.0) -> Optional[str]:
+        # JSON file path in the same folder as this module
         """Get gripper type with caching support.
 
         First tries to load from JSON cache, then queries hardware if needed.
@@ -893,7 +960,6 @@ class SynriaRobotAPI:
         :param timeout: Maximum time to wait for hardware response in seconds
         :return: Gripper type name (e.g., "50mm" or "100mm"), or None if unavailable
         """
-        # JSON file path in the same folder as this module
         current_dir = os.path.dirname(os.path.abspath(__file__))
         json_file_path = os.path.join(current_dir, "gripper_type.json")
 

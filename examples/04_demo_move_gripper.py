@@ -18,14 +18,24 @@ import time
 from alicia_d_sdk.utils.logger import logger
 
 def main(args):
-    """Demonstrate gripper control.
-    
-    :param args: Command line arguments
-    """
+    """Gripper control demonstration for a confirmed ADF follower arm."""
     # Initialize robot instance
     robot = alicia_d_sdk.create_robot(port=args.port)
+    if not robot.is_connected():
+        raise SystemExit(1)
     
     try:
+        # 示教臂的握把不是夹爪执行器；身份确认后才允许进入夹爪演示。
+        version = robot.get_robot_state("version")
+        serial_number = (version or {}).get("serial_number", "")
+        serial_number = serial_number if isinstance(serial_number, str) else ""
+        if serial_number.startswith("ADL"):
+            logger.warning("ADL示教臂使用握把，不支持夹爪控制，已跳过演示。")
+            return
+        if not serial_number.startswith("ADF"):
+            logger.warning("无法确认是ADF操作臂，已跳过夹爪控制。")
+            return
+
         # Read and print initial gripper value (0-1000)
         gripper_value = robot.get_robot_state("gripper")
         if gripper_value is not None:

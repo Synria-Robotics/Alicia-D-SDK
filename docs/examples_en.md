@@ -10,7 +10,7 @@ The `examples/` directory contains multiple demonstration scripts showing how to
 examples/
 ├── 00_demo_read_version.py          # Read version number
 ├── 01_torque_switch.py               # Torque control
-├── 02_demo_set_new_zero_configuration.py  # Set new zero configuration
+├── 02_demo_set_new_zero.py  # Set new zero configuration
 ├── 03_demo_read_state.py            # Read state
 ├── 04_demo_move_gripper.py          # Gripper control
 ├── 05_demo_move_joint.py            # Joint space motion
@@ -20,7 +20,11 @@ examples/
 ├── 09_demo_joint_traj.py            # Joint space trajectory planning
 ├── 10_demo_cartesian_traj.py        # Cartesian space trajectory planning
 ├── 11_benchmark_read_joints.py      # Joint reading performance benchmark
-└── 12_utmostFPS.py                  # Maximum FPS test
+├── 12_utmostFPS.py                  # Maximum FPS test
+├── 13_demo_gravity_compensation.py
+├── 14_demo_current_control.py
+├── 16_demo_fault_recovery.py
+└── 17_hls_zero_calibration.py
 ```
 
 ## 📜 Example List
@@ -61,23 +65,14 @@ python 01_torque_switch.py
 
 ---
 
-### 2. `02_demo_set_new_zero_configuration.py`
-Set the current position of the robot arm as the new zero point. **This operation is irreversible, use with caution.**
+### 2. `02_demo_set_new_zero.py`
 
-**Parameters:**
-- `--port`: Serial port (optional)
+Use `--status` to check which calibration workflow the arm supports. The interactive command writes permanent servo zeros after you confirm that the arm is supported, torque is disabled, and the arm is at mechanical zero.
 
-**Use Cases:**
-- First use of robot arm or after long period of non-use
-- When joint angles show deviation
-- When need to re-establish zero reference
-
-**Usage:**
-```bash
-python 02_demo_set_new_zero_configuration.py
+```sh
+python 02_demo_set_new_zero.py --status
+python 02_demo_set_new_zero.py
 ```
-
----
 
 ### 3. `03_demo_read_state.py`
 Continuously read and print robot arm joint angles, end-effector pose, and gripper state. Supports single or continuous printing mode.
@@ -107,6 +102,7 @@ python 03_demo_read_state.py --single
 
 ### 4. `04_demo_move_gripper.py`
 Gripper control: Control gripper to open or close to specified angle. Gripper value range is 0-1000 (0 is fully closed, 1000 is fully open).
+Only confirmed ADF follower arms execute the sequence. ADL leader handles and unknown identities exit with a message before any gripper target is sent.
 
 **Parameters:**
 - `--port`: Serial port (optional)
@@ -245,91 +241,20 @@ python 08_demo_drag_teaching.py --mode replay_only --save-motion my_demo
 ---
 
 ### 9. `09_demo_joint_traj.py`
-**Joint Space Trajectory Planning and Execution**
 
-Demonstrates how to generate smooth joint trajectories using joint space trajectory planning and execute through multiple waypoints.
+Plan a joint trajectory through generated waypoints. Choose `--planner b_spline` (default) or `--planner multi_segment`. Preview and confirm the trajectory before execution. Passing `--execute` starts execution without the interactive confirmation.
 
-**Parameters:**
-- `--port`: Serial port (optional)
-- `--gripper_type`: Gripper type, default `50mm`
-- `--base_link`: Base link name, default `base_link`
-- `--end_link`: End-effector link name, default `tool0`
-- `--no-record`: Disable recording mode
-- `--save-file`: Path to save recorded waypoints file
-- `--waypoints-file`: Load waypoints from JSON file
-- `--num-waypoints`: Number of waypoints for random generation, default 6
-- `--planner`: Planner type, optional `b_spline` or `multi_segment`, default `b_spline`
-- `--duration`: Trajectory duration (B-Spline), default 2.0 seconds
-- `--num-points`: Number of trajectory points (B-Spline), default 800
-- `--bspline-degree`: B-Spline degree, optional 3 or 5, default 5
-- `--speed-deg-s`: Joint motion speed (degrees/second), default 20
-- `--plot`: Disable trajectory visualization
-
-**Features:**
-- Supports manual waypoint recording or loading from file
-- Uses B-Spline or Multi-Segment planner to generate smooth trajectories
-- Supports gripper trajectory interpolation
-- Optional trajectory visualization
-
-**Usage:**
-```bash
-# Run with default parameters
-python 09_demo_joint_traj.py
-
-# Load waypoints from file
-python 09_demo_joint_traj.py --waypoints-file waypoints.json
-
-# Use Multi-Segment planner
+```sh
 python 09_demo_joint_traj.py --planner multi_segment
 ```
 
----
-
 ### 10. `10_demo_cartesian_traj.py`
-**Cartesian Space Trajectory Planning and Execution**
 
-Demonstrates how to generate smooth end-effector trajectories using Cartesian space spline trajectory planning and execute through inverse kinematics solving.
+Generate Cartesian waypoints and solve inverse kinematics along the path. Adjust the example with `--num-waypoints`, `--workspace-scale`, `--duration` or `--num-points`. Passing `--execute` starts execution without the interactive confirmation.
 
-**Parameters:**
-- `--port`: Serial port (optional)
-- `--gripper_type`: Gripper type, default `50mm`
-- `--base_link`: Base link name, default `base_link`
-- `--end_link`: End-effector link name, default `tool0`
-- `--no-record`: Disable recording mode
-- `--save-file`: Path to save recorded waypoints file
-- `--waypoints-file`: Load waypoints from JSON file
-- `--num-waypoints`: Number of waypoints for random generation, default 2
-- `--duration`: Trajectory duration (seconds), default 1.0
-- `--num-points`: Number of trajectory points, default 10
-- `--method`: IK method, optional `dls`, `pinv`, `transpose`, default `dls`
-- `--max-iters`: Maximum IK iterations, default 100
-- `--pos-tol`: Position tolerance (meters), default 1e-2
-- `--ori-tol`: Orientation tolerance (radians), default 1e-2
-- `--num-inits`: Number of initial guesses, default 5
-- `--init-strategy`: Initial guess strategy, default `current`
-- `--speed-deg-s`: Joint motion speed (degrees/second), default 20
-- `--plot`: Disable trajectory visualization
-
-**Features:**
-- Supports manual Cartesian waypoint recording or loading from file
-- Uses spline curves to generate smooth Cartesian trajectories
-- Batch inverse kinematics solving (ensures continuity)
-- Verifies that waypoints are accurately passed through
-- Optional trajectory and IK results visualization
-
-**Usage:**
-```bash
-# Run with default parameters
-python 10_demo_cartesian_traj.py
-
-# Load waypoints from file
-python 10_demo_cartesian_traj.py --waypoints-file cartesian_waypoints.json
-
-# Increase trajectory points for smoother motion
+```sh
 python 10_demo_cartesian_traj.py --num-points 100
 ```
-
----
 
 ### 11. `11_benchmark_read_joints.py`
 **Joint Reading Performance Benchmark**
@@ -391,6 +316,27 @@ python 12_utmostFPS.py --port /dev/ttyUSB0 --baudrate 2000000 --test-timeout 60
 
 ---
 
+### 13. `13_demo_gravity_compensation.py`
+
+Run board-side gravity compensation on firmware `6.1.9` or `6.2.0`. Use `--dry-run` to inspect the configuration or `--observe` for read-only feedback. [GUI guide (Chinese)](hls-current-demo-guide.md)
+
+### 14. `14_demo_current_control.py`
+
+Use the six current sliders on firmware `6.1.9` or `6.2.0`. The GUI starts with zero current targets after you explicitly enable output. [GUI guide (Chinese)](hls-current-demo-guide.md)
+
+### 16. `16_demo_fault_recovery.py`
+
+Requires J1 isolation recovery and v3 feedback. Add `--status` for a read-only check. The default command requests recovery, which may re-enable joints that were previously enabled. Position mode holds the arm at its current pose.
+
+```bash
+python 16_demo_fault_recovery.py --status
+python 16_demo_fault_recovery.py
+```
+
+### 17. `17_hls_zero_calibration.py`
+
+Reads status by default. `--calibrate` opens the permanent HLS zero calibration workflow. Verify support and the mechanical zero position before confirming. [Calibration guide (Chinese)](hls-zero-calibration.md)
+
 ## ⚙️ Common Parameter Adjustment Scenarios
 
 ### Motion Control Parameter Adjustment:
@@ -412,4 +358,3 @@ python 12_utmostFPS.py --port /dev/ttyUSB0 --baudrate 2000000 --test-timeout 60
 - **Mode selection**: `manual` mode suitable for recording key points, `auto` mode suitable for continuous trajectory
 
 ---
-

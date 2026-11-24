@@ -24,17 +24,24 @@ def main(args):
     robot = alicia_d_sdk.create_robot(
         port=args.port,
     )
+    if not robot.is_connected():
+        raise SystemExit(1)
     
     try:
         logger.warning("Please manually hold the robot arm!!!")
         input("Press Enter to disable torque...")
         robot.torque_control('off')
         
-        input("Press Enter to re-enable torque...")
+        input("Press Enter to re-enable torque (Ctrl+C to exit without re-enabling)...")
         robot.torque_control('on')
         logger.info("Torque re-enabled.")
         
     
+    except (KeyboardInterrupt, EOFError):
+        # 主动取消只断开连接，不补发失能或恢复力矩指令。
+        print()
+        logger.info("已取消后续操作，不再发送力矩切换指令。")
+
     except Exception as e:
         print(f"✗ Error: {e}")
         

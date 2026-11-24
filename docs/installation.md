@@ -6,51 +6,36 @@
 
 ##  环境要求
 
-- Python 3.6 及以上版本（推荐 Python 3.8）
+- Python 3.11，适用于 x86-64 Windows 或 Ubuntu 22.04 及以上版本
 - 支持串口的计算机（USB 转串口芯片已集成在机械臂）
 
 ---
 
 ##  安装步骤
 
-### 方法一：从 PyPI 安装（推荐）
+### 方法一：使用 Conda 从源码安装（推荐）
 
-```bash
-pip install alicia_d_sdk
-```
-
-这将自动安装所有依赖包，包括 `synria-robocore`。
-
-自 `synria-robocore v2.5.0` 起，Alicia-D SDK 默认使用 RoboCore 的 `cpp` backend。
-如果希望默认路径直接可用，请确保本机具备以下构建条件：
-- macOS: 安装 Xcode Command Line Tools: `xcode-select --install`
-- macOS: 安装 Eigen3: `brew install eigen`
-- Linux: 安装 C++ 编译器与 Eigen3（如 `build-essential` 和 `libeigen3-dev`）
-
-如果 C++ 扩展未成功构建，您仍可在代码中显式传入 `backend='numpy'` 或 `backend='torch'` 作为回退方案。
-
-### 方法二：从源码安装（开发模式）
-
-如果您需要修改源码或参与开发，可以从 GitHub 克隆并安装：
+安装 Conda 或 Miniforge，并下载或克隆 `v6.1.9_Edev` 分支源码。
 
 ```bash
 # 1. 克隆项目
-git clone https://github.com/Synria-Robotics/Alicia-D-SDK.git -b v6.1.0
+git clone --branch v6.1.9_Edev https://github.com/Synria-Robotics/Alicia-D-SDK.git
 cd Alicia-D-SDK
 
-# 2. 创建 Python 环境（推荐使用 Conda）
-conda create -n alicia python=3.8
-conda activate alicia
-
-# 3. 安装依赖与 SDK（开发模式）
-pip install -e .
+# 2. 创建并激活 Python 3.11 环境
+conda env create -f environment.yml
+conda activate Adsdk_ur
 ```
 
-如需强制升级本地 RoboCore 到 SDK 依赖声明的版本，可执行：
+### 方法二：在已有环境中从源码安装
+
+若已有依赖齐全的 Python 3.11 环境，在源码根目录运行：
 
 ```bash
-pip install --upgrade --force-reinstall "synria-robocore @ git+https://github.com/Synria-Robotics/RoboCore.git@v2.5.0"
+python -m pip install -e .
 ```
+
+PyPI 上的同名包是先前发布的版本。请通过本分支安装 `6.1.9rc1`。
 
 ---
 
@@ -61,23 +46,11 @@ pip install --upgrade --force-reinstall "synria-robocore @ git+https://github.co
 ```python
 from alicia_d_sdk import create_robot
 
-# 创建机器人实例（自动搜索串口）
 robot = create_robot()
-
-# 连接机械臂
-if robot.connect():
-    print("Connection successful!")
-    
-    # 打印当前状态
-    robot.print_state()
-    
-    # 移动到初始位置
-    robot.set_home()
-    
-    # 断开连接
+try:
+    print(robot.get_robot_state("version"))
+finally:
     robot.disconnect()
-else:
-    print("Connection failed, please check serial port")
 ```
 
 ### 手动指定串口
@@ -106,11 +79,17 @@ robot = create_robot(port="COM3")
 
 ##  示例验证
 
+确认 SDK 报告 `6.1.9rc1`，模块路径指向当前源码目录。
+
+```bash
+python -c "import alicia_d_sdk; print(alicia_d_sdk.__version__); print(alicia_d_sdk.__file__)"
+```
+
 执行以下命令测试连接和读取状态：
 ```bash
 cd examples
-python3 00_demo_read_version.py   # 读取固件版本
-python3 03_demo_read_state.py     # 读取机械臂状态
+python 00_demo_read_version.py   # 读取固件版本
+python 03_demo_read_state.py     # 读取机械臂状态
 ```
 
 若连接成功，终端将输出固件版本、当前关节角度、末端位姿与夹爪状态。
@@ -130,14 +109,8 @@ python3 03_demo_read_state.py     # 读取机械臂状态
 
 
 
-手动指定波特率：
-```python
-robot = create_robot(port="/dev/ttyACM0")
-```
-
 ### 权限错误 (Permission denied)
-- 可尝试以 sudo 运行或检查用户串口权限
-- Linux: 确保用户在 dialout 组中
+- Linux 用户请检查串口所属用户组及账户权限。
 - 检查串口是否被其他程序占用
 
 ### 固件版本检测失败
@@ -148,7 +121,7 @@ robot = create_robot(port="/dev/ttyACM0")
 
 ## 📦 依赖包说明
 
-主要依赖（使用 `pip install alicia_d_sdk` 时会自动安装）：
+从源码安装时自动安装以下主要依赖：
 - `pyserial`: 串口通信
 - `numpy`: 数值计算
 - `scipy`: 科学计算
@@ -157,7 +130,7 @@ robot = create_robot(port="/dev/ttyACM0")
 - `synria-robocore`: 运动学和轨迹规划库
 - `synriard`: 机器人描述文件
 
-说明：`synria-robocore v2.5.0` 默认支持 `cpp`、`numpy`、`torch` 三种后端，Alicia-D SDK 默认选择 `cpp`。
+说明：`synria-robocore 2.5.0rc4` 默认支持 `cpp`、`numpy`、`torch` 三种后端，Alicia-D SDK 默认选择 `cpp`。
 
 ---
 

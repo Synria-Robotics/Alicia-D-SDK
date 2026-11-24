@@ -200,7 +200,14 @@ robot = create_robot()
   **返回值：** 成功返回 True，失败返回 False
 
 - `zero_calibration()`  
-  执行归零校准流程：关闭扭矩 → 手动拖动 → 重启扭矩 → 记录零点
+  已弃用的交互式兼容入口；关闭扭矩并人工确认URDF姿态，调零后保持失能。
+  示教臂使用HLS安全事务，True仅表示板端确认完成；操作臂旧协议仅发送一次，
+  无法确认完成时返回False，禁止据此重发。
+
+- `hls_zero_calibration_status(timeout=1.0)` / `hls_zero_calibrate(timeout=30.0)`
+  HLS只读状态及永久调零事务，返回包含`completed`、`generation`、`reason`和
+  位置有效掩码的字典。必须先显式设置POSITION、关闭扭矩、可靠支撑在URDF零姿态；
+  不自动切模式或使能扭矩。详见[HLS永久调零协议和兼容性说明](hls-zero-calibration.md)。
 
 
 ---
@@ -233,6 +240,27 @@ robot = create_robot()
 #### 控制：
 - `set_joint_and_gripper(joint_angles: Optional[List[float]] = None, gripper_value: Optional[float] = None, speed_deg_s: int = 10) -> bool`  
   统一方法，可在单个命令中设置关节、夹爪或两者。这是主要的控制方法。
+
+#### HLS 电流控制：
+
+以下入口属于`ServoDriver`，通过`robot.servo_driver`访问，需要支持相应版本的HLS固件。
+
+| 方法 | 含义与单位 |
+| --- | --- |
+| `set_control_mode(mode, timeout=3.0)` | 整臂`"position"`/`"current"`物理模式；切换不会自动开启扭矩 |
+| `set_joint_currents(currents_ampere, valid_mask=63, timeout=3.0)` | 六轴DIRECT目标A，仅更新掩码内轴；每项范围−13.305至13.305 A（HLS幅值2047raw） |
+| `stop_current_output(timeout=3.0)` | 平滑停止DIRECT、GRAVITY、TELEOP或HOLD，保留物理模式；不等于失能 |
+| `select_gravity_profile(profile_id, timeout=3.0)` | 在 POSITION 且扭矩关闭时选择固件提供的模型。6.2.0 的 profile 3 按设备产品和安装构型选择参数 |
+| `select_teleop_source(timeout=3.0)` | CURRENT下显式选择TELEOP；不自动使能扭矩 |
+| `get_force_status(timeout=1.0)` | 06/20模式、能力与最近应用请求结果 |
+| `get_current_feedback(timeout=1.0, *, version=2)` | 查询六轴电流（A）、位置计数和有效性。支持 v3 的固件还可返回隔离状态 |
+| `clear_fault_isolation(timeout=3.0)` | 请求恢复 J1 故障隔离，返回固件结果及确认状态 |
+| `set_current_hold(positions_rad, velocities_rad_s, kp_ampere_per_rad, kd_ampere_second_per_rad, feedforward_ampere, valid_mask=63, gravity=True, timeout=3.0)` | 06/22 A5/v2电流域PD；六轴位置rad、速度rad/s、Kp A/rad、Kd A·s/rad、前馈A |
+| `get_current_hold_status(timeout=1.0)` | HOLD逐轴就绪原因和诊断；当前无已验收HOLD轴 |
+
+新写事务等待匹配编号的终态，返回包含失败结果的字典；仅`completed=True`（result=0且phase=0）表示完成。发送失败或超时返回`None`，不表示板端请求已撤销或输出停止。参数或帧非法抛`ValueError`；清理接收缓存失败等传输异常可向调用者传播。兼容入口`set_gravity_compensation(enabled, timeout=1.0)`与`get_gravity_compensation_status(timeout=1.0)`仍用06/21，响应可能PENDING，须继续查询确认；其中raw电流不是测量值。
+
+物理模式、来源和独立扭矩开关分别控制；`acquire_info("torque_on"/"torque_off")`发送成功不代表六轴扭矩寄存器逐一读回。实测电流使用前检查`valid`和`sample_age_ms`；它尚未标定为关节力矩或外力。发送前清理旧接收缓存不能严格关联清理后到达的迟到帧，采样年龄也不包含主机传输积压。
 
 #### 线程管理：
 - `start_update_thread()`  
@@ -280,3 +308,7 @@ SDK 集成了 [RoboCore](https://github.com/Synria-Robotics/RoboCore) 库，提�
 ---
 
 如需更多细节，请参考源码文档或查看 `logs/` 下日志文件输出。
+
+### HLS状态与恢复
+
+`SynriaRobotAPI` 提供 `get_current_feedback(timeout=1.0, *, version=2)`、`clear_fault_isolation(timeout=3.0)`、`set_gravity_compensation(enabled, timeout=1.0)` 和 `get_gravity_compensation_status(timeout=1.0)`。这些方法委托底层驱动，沿用其控制前置条件和返回值。仅需通信时可用 `ServoDriver.connect(start_reader=False)` 打开已核验的连接，并通过 `disconnect()` 关闭。

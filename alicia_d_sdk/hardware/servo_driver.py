@@ -1,9 +1,13 @@
+## @file
+## @brief 机械臂底层驱动与明确的模式、电流和零位事务接口。
 # Copyright (c) 2025 Synria Robotics Co., Ltd.
 # Licensed under the MIT License.
 #
 # Author: Synria Robotics Team
 # Website: https://synriarobotics.ai
 
+from . import force_protocol, hold_protocol, current_transaction, zero_calibration_transaction
+from . import mount_configuration, gravity_handover
 import math
 import time
 import threading
@@ -19,6 +23,24 @@ from alicia_d_sdk.utils.logger import logger, hex_print
 class ServoDriver:
     """Robot arm control module"""
 
+    def get_ur_wrist_mount(self, timeout: float = 1.0) -> Dict:
+        """@brief 只读查询本次生效与永久保存的腕部安装构型。
+        @param timeout 本次等待上限，单位s；超时不代表设备动作已撤销。
+        @return 本次生效与永久保存构型及是否需要重启的结果字典。
+        """
+        return mount_configuration.exchange(self, timeout=timeout)
+
+    def set_ur_wrist_mount(self, mount: str, timeout: float = 5.0) -> Dict:
+        """@brief 确认POSITION失能后永久保存构型一次，重启后生效；超时不自动重发。
+        @param mount 安装构型标识current或flipped180；翻转使用固定几何变换。
+        @param timeout 本次等待上限，单位s；超时不代表设备动作已撤销。
+        @return 保存事务结果及读回字段；completed为真才表示请求确认完成。
+
+        Does not stop, move, calibrate, reboot or enable the arm. Callers must check
+        result and query readback. A timeout is not evidence that Flash was unchanged.
+        """
+        return mount_configuration.exchange(self, mount=mount, timeout=timeout)
+
     # Constant definitions
 
     RAD_TO_DEG = 180.0 / math.pi  # 弧度转角度系数
@@ -29,39 +51,13 @@ class ServoDriver:
 
     # Command IDs
     CMD_JOINT = 0x06       # Arm joint angle feedback and control
-    CMD_HLS_CURRENT = 0x07  # HLS舵机电流模式调试命令
     FUNC_ADVANCED_CURRENT_CONTROL = 0x21  # 0x06 下的高级电流控制功能
-    FUNC_CURRENT_POSITION_CONTROL = 0x22  # 0x06 下的电流模式位置控制功能
 
     GRAVITY_COMP_ACTION_DISABLE = 0x00
     GRAVITY_COMP_ACTION_ENABLE = 0x01
     GRAVITY_COMP_ACTION_GET_STATUS = 0x02
     GRAVITY_COMP_ACTION_PREVIEW_MODEL = 0x03
 
-    CURRENT_POSITION_ACTION_DISABLE = 0x00
-    CURRENT_POSITION_ACTION_ENABLE = 0x01
-    CURRENT_POSITION_ACTION_SET_TARGETS = 0x02
-    CURRENT_POSITION_ACTION_GET_STATUS = 0x03
-    CURRENT_POSITION_ACTION_PREVIEW_ID3_PREPOSE = 0x04
-    CURRENT_POSITION_ACTION_GET_DEBUG = 0x05
-
-    CURRENT_POSITION_STATE_NAMES = {
-        0: "OFF",
-        1: "ARMED",
-        2: "ACTIVE",
-        3: "FAULT",
-    }
-    CURRENT_POSITION_FAULT_NAMES = {
-        0: "NONE",
-        1: "INVALID_TARGET",
-        2: "NOT_ARMED",
-        3: "UNSUPPORTED_ACTION",
-        4: "NOT_TEACH_ARM",
-        5: "FEEDBACK_TIMEOUT",
-        6: "MODEL_UNAVAILABLE",
-        7: "OVER_TEMPERATURE",
-        8: "SPEED_LIMIT",
-    }
 
     GRAVITY_COMP_STATE_NAMES = {
         0: "OFF",
@@ -76,6 +72,8 @@ class ServoDriver:
         2: "OVER_TEMPERATURE",
         3: "FEEDBACK_TIMEOUT",
         4: "MODEL_UNAVAILABLE",
+        5: "MODE_OR_BUSY",
+        6: "UNSUPPORTED_ACTION",
     }
 
     # Gripper type configuration
@@ -106,14 +104,10 @@ class ServoDriver:
     }
 
     def __init__(self, port: str = "", debug_mode: bool = False):
-        """
-        Initialize robot arm controller
-
-        :param port: Serial port name, leave empty to auto search
-        :param debug_mode: Whether to enable debug mode
-        """
         self.debug_mode = debug_mode
         self._lock = threading.Lock()
+        self._force_transaction_lock = threading.RLock()
+        self._force_request_id = 0
 
         # Create serial communication module and data parser
         self.serial_comm = SerialComm(lock=self._lock, port=port, debug_mode=debug_mode)
@@ -127,6 +121,12 @@ class ServoDriver:
         self._stop_thread = threading.Event()
         self._thread_running = False
 
+        self._current_transaction = current_transaction.CurrentTransaction(
+            self.serial_comm, self._force_transaction_lock,
+            lambda: self.is_update_thread_running(),
+            lambda: self.stop_update_thread(),
+            lambda: self.start_update_thread(),
+        )
         self.disconnect()
 
     def wait_for_valid_state(self, timeout: float = 1.5) -> bool:
@@ -156,17 +156,15 @@ class ServoDriver:
             if hasattr(logger, 'error'):  # logger may be destroyed in some cases
                 logger.error(f"Exception in destructor: {str(e)}")
 
-    def connect(self) -> bool:
-        """
-        Connect to the robot arm
+    def connect(self, *, start_reader: bool = True) -> bool:
+        """Connect to the robot arm.
 
-        :return: Whether connection is successful
+        :param start_reader: Start the background state reader by default.
+        :return: Whether the connection succeeded.
         """
         result = self.serial_comm.connect()
-        if result:
-            # Start state update thread after successful connection
+        if result and start_reader:
             self.start_update_thread()
-            # self.wait_for_valid_state()
         return result
 
     def disconnect(self):
@@ -406,80 +404,310 @@ class ServoDriver:
         frame[-2] = self.serial_comm.calculate_checksum(frame[1:-2])
         return self.serial_comm.send_data(frame)
 
-    def hls_set_current_mode(self, servo_id: int) -> bool:
-        """
-        将指定HLS舵机切换到电流模式。
+    def _force_exchange(self, function, outgoing, timeout, expected_id=None):
+        return self._current_transaction.exchange(function, outgoing, timeout, expected_id)
 
-        :param servo_id: 舵机ID，当前标定主要使用2或3
-        :return: 串口发送是否成功
-        """
-        frame = self._build_hls_current_frame(servo_id=servo_id, action="current_mode")
-        return self.serial_comm.send_data(frame)
+    def set_current_hold(self, positions_rad, velocities_rad_s, kp_ampere_per_rad,
+                         kd_ampere_second_per_rad, feedforward_ampere,
+                         valid_mask=63, gravity=True, timeout=3.0):
+        """@brief 设置六轴电流域 MIT HOLD；仅已完成台架配置的轴可用。
+        @param positions_rad 六轴目标位置，单位rad。
+        @param velocities_rad_s 六轴目标速度，单位rad/s。
+        @param kp_ampere_per_rad 六轴比例系数，单位A/rad。
+        @param kd_ampere_second_per_rad 六轴微分系数，单位A·s/rad。
+        @param feedforward_ampere 六轴前馈电流，单位A。
+        @param valid_mask 六轴位掩码，bit0对应J1；只更新被选中的轴。
+        @param gravity 是否叠加重力前馈，或模型明确规定的重力向量，按本接口说明使用。
+        @param timeout 本次等待上限，单位s；超时不代表设备动作已撤销。
+        @return A5/v2 HOLD应用请求的终态及六轴诊断结果。
 
-    def hls_write_current(self, servo_id: int, current: int) -> bool:
+        Kp 单位 A/rad，Kd 单位 A*s/rad，前馈单位 A。返回匹配请求的终态，
+        失败仍返回字典；发送失败或超时返回 None。停止请用 stop_current_output。
         """
-        给指定HLS舵机写目标电流。
+        args = hold_protocol.arguments(positions_rad, velocities_rad_s,
+            kp_ampere_per_rad, kd_ampere_second_per_rad, feedforward_ampere,
+            valid_mask, gravity)
+        with self._force_transaction_lock:
+            self._force_request_id = (self._force_request_id + 1) & 0xffff
+            request_id = self._force_request_id
+            return self._force_exchange(0x22, hold_protocol.set_request(request_id, args), timeout, request_id)
 
-        current使用固件侧同样的单位，负数代表反向电流，固件负责限幅和编码。
-        :param servo_id: 舵机ID，当前标定主要使用2或3
-        :param current: 目标电流，建议标定阶段先控制在-200到200之间
-        :return: 串口发送是否成功
+    def get_current_hold_status(self, timeout=1.0):
+        """@brief 查询 HOLD，request_id 是上次应用的控制请求编号，查询不覆盖它。
+        @param timeout 本次等待上限，单位s；超时不代表设备动作已撤销。
+        @return 当前HOLD终态与六轴诊断字段。
         """
-        frame = self._build_hls_current_frame(
-            servo_id=servo_id,
-            action="write_current",
-            current=current,
-        )
-        return self.serial_comm.send_data(frame)
+        return self._force_exchange(0x22, hold_protocol.query(0), timeout)
 
-    def hls_set_position_mode(self, servo_id: int) -> bool:
+    def _force_command(self, action, args=b"", timeout=3.0):
+        with self._force_transaction_lock:
+            self._force_request_id = (self._force_request_id + 1) & 0xffff
+            return self._force_exchange(0x20, force_protocol.request(action, self._force_request_id, args), timeout, self._force_request_id)
+
+    def set_control_mode(self, mode, timeout=3.0):
+        """@brief 切换整臂六轴物理模式，并等待写入、读回及稳定阶段完成。
+        @param mode 当前业务或物理模式，不能仅据模式推断扭矩使能。
+        @param timeout 本次等待上限，单位s；超时不代表设备动作已撤销。
+        @return 模式写入及读回核验的实际终态。
+        @exception ValueError 当前接口的输入、状态或执行条件不满足时抛出；不据异常自动重放控制。
+
+        进入 CURRENT 要求六轴均已识别且支持电流控制、反馈新鲜且无故障；
+        否则由固件返回失败。切换期间扭矩关闭，CURRENT 初始目标为零，
+        不会自动使能扭矩；需要输出时应在成功后显式请求 torque_on。
+
+        :param mode: "position"（位置/速度）或 "current"（电流），作用于整臂。
+        :param timeout: 等待终态的正数秒，默认 3.0；ACCEPTED 不视为完成。
+        :return: 含 completed/result/phase 的终态字典，固件拒绝也返回字典；
+            发送失败或超时返回 None。超时不表示已撤销板端请求。
+        :raises ValueError: 模式或超时非法，或收到的匹配协议帧损坏。
         """
-        将指定HLS舵机切回位置模式。
+        if mode not in ("position", "current"):
+            raise ValueError("mode must be 'position' or 'current'")
+        return self._force_command(1, bytes((mode == "current",)), timeout)
 
-        退出标定时应先写0电流，再调用本函数，避免机械臂突然掉落。
-        :param servo_id: 舵机ID
-        :return: 串口发送是否成功
+    def set_joint_currents(self, currents_ampere, valid_mask=0x3f, timeout=3.0):
+        """@brief 设置 DIRECT 电流源的六轴目标，只更新掩码选中的轴。
+        @param currents_ampere 六轴DIRECT目标电流，单位A。
+        @param valid_mask 六轴位掩码，bit0对应J1；只更新被选中的轴。
+        @param timeout 本次等待上限，单位s；超时不代表设备动作已撤销。
+        @return DIRECT目标应用请求的实际终态。
+        @exception ValueError 当前接口的输入、状态或执行条件不满足时抛出；不据异常自动重放控制。
+
+        前置条件为整臂已完成 CURRENT 切换；实际输出还需显式使能扭矩。
+        从其他电流源切入时，固件先将旧输出平滑归零。目标保持到显式停止、
+        来源/模式切换、失能或故障，不要求主机周期重发；实际输出仍受板端
+        逐轴限流和变化率约束，不能从请求值推断实测电流。
+
+        这里设置的是CURRENT模式的有符号输出目标，不是位置模式的MAX电流上限，
+        也不是PID刚度。HLS地址44在POSITION下表示限流，在CURRENT下表示目标；
+        配套固件返回POSITION时按地址28恢复默认限流，旧固件可能仍用启动44快照。
+
+        :param currents_ampere: 按 ID1~ID6 排列的六个有限数值，单位 A，
+            每项范围 [-13.305, 13.305]（HLS合法幅值2047 raw），包含未选中的轴；编码为 int16 mA，
+            发送前按绝对值四舍五入到1 mA；板端再量化为6.5 mA/raw。正负号沿用舵机电流方向，不套用关节角度方向。
+        :param valid_mask: 1~63 的轴掩码，bit0~bit5 对应 ID1~ID6。
+        :param timeout: 等待终态的正数秒，默认 3.0；ACCEPTED 不视为完成。
+        :return: 终态字典（含失败码）；发送失败或超时返回 None。超时不会
+            自动停止板端已接收的目标。
+        :raises ValueError: 数量、掩码、电流、超时非法或响应帧损坏。
         """
-        frame = self._build_hls_current_frame(servo_id=servo_id, action="position_mode")
-        return self.serial_comm.send_data(frame)
+        if (len(currents_ampere) != 6 or isinstance(valid_mask, bool)
+                or not isinstance(valid_mask, int) or not 0 < valid_mask <= 63):
+            raise ValueError("Six currents and a nonzero six-axis mask are required")
+        if any(isinstance(x, bool) or not math.isfinite(x) or abs(x) > 13.305 for x in currents_ampere):
+            raise ValueError("Current must be finite and within HLS +/-13.305 A (2047 raw)")
+        values = [int(math.copysign(math.floor(abs(x) * 1000 + 0.5), x)) for x in currents_ampere]
+        return self._force_command(2, struct.pack("<B6h", valid_mask, *values), timeout)
 
-    def hls_calibrate_current_position(self, servo_id: int) -> bool:
+    def stop_current_output(self, timeout=3.0):
+        """@brief 清除整臂电流目标并平滑归零，保留当前物理模式。
+        @param timeout 本次等待上限，单位s；超时不代表设备动作已撤销。
+        @return 清除目标并归零请求的实际终态，不代表已关闭扭矩。
+
+        CURRENT 下停止 DIRECT、GRAVITY、TELEOP 或 HOLD 输出，不隐式切回 POSITION，
+        也不等同于急停或 torque_off。恢复输出必须显式提交新的目标或来源。
+
+        :param timeout: 等待归零终态的正数秒，默认 3.0；ACCEPTED 不视为完成。
+        :return: 终态字典（包括故障/模式等失败）；发送失败或超时返回 None。
+            超时不能作为输出已归零的依据。
+        :raises ValueError: 超时非法或响应帧损坏。
         """
-        将指定 HLS 舆机的当前位置重标定为内部中位 2048。
+        return self._force_command(3, timeout=timeout)
 
-        由 STM32 转发 Feetech HLS 的 0x0B 位置校准指令。该操作会修改舆机零点，
-        只能在机械臂被固定于 URDF q=0 姿态后调用。上层需负责确保重力补偿已关闭且关节不会移动。
+    def get_force_status(self, timeout=1.0):
+        """@brief 只读查询整臂模式、电流来源、六轴能力及最近请求结果。
+        @param timeout 本次等待上限，单位s；超时不代表设备动作已撤销。
+        @return 当前物理模式、能力和最近应用请求结果。
 
-        :param servo_id: 舆机 ID，示教臂为 1~6
-        :return: 校准命令是否成功写入上位机串口
+        不要求 CURRENT 或扭矩使能。返回的 request_id/result/phase 属于最近
+        应用请求，可能仍为 ACCEPTED；查询自身不会完成或覆盖那个请求。
+
+        :param timeout: 等待响应的正数秒，默认 1.0。
+        :return: 状态字典；发送失败或超时返回 None。completed 仅在最近请求
+            result=OK 且 phase=COMPLETED 时为 True，失败结果保留在字典内。
+        :raises ValueError: 超时非法或响应帧损坏/版本不支持。
         """
-        frame = self._build_hls_current_frame(servo_id=servo_id, action="calibrate_position")
-        return self.serial_comm.send_data(frame)
+        return self._force_exchange(0x20, force_protocol.request(0, 0), timeout)
 
-    def hls_stop_current_test(self, servo_id: int) -> bool:
-        """
-        安全结束单个舵机的电流测试。
+    def hls_zero_calibration_status(self, timeout=1.0):
+        """@brief 只读查询 HLS 永久调零状态，要求固件支持 03/01 版本1。
+        @param timeout 本次等待上限，单位s；超时不代表设备动作已撤销。
+        @return 当前永久零位能力、锁定和事务状态字典。
 
-        顺序固定为：先写0电流，再切回位置模式。两个命令之间留一点时间，
-        让固件侧舵机总线有机会发送上一帧。
-        :param servo_id: 舵机ID
-        :return: 两条命令是否都发送成功
+        返回状态字典；只有 completed=True 才确认六轴调零及 EEPROM 锁定完成。
+        pre/post 原始位置必须结合各自有效掩码解释。无响应抛出
+        ZeroCalibrationTimeout，帧损坏或不支持版本抛出 ValueError。
+        查询不切模式、不改扭矩、不开始调零。
         """
-        ok_zero = self.hls_write_current(servo_id, 0)
-        time.sleep(0.05)
-        ok_mode = self.hls_set_position_mode(servo_id)
-        return ok_zero and ok_mode
+        return zero_calibration_transaction.exchange(self, timeout)
+
+    def hls_zero_calibrate(self, timeout=30.0):
+        """@brief 永久修改整臂 HLS 零点；调用前必须人工确认 URDF 零姿态并可靠支撑。
+        @param timeout 本次等待上限，单位s；超时不代表设备动作已撤销。
+        @return 本次单次零位事务的终态字典，失败时不表示可自动重发。
+
+        调用者必须事先显式设置 POSITION、关闭扭矩及电流输出；本方法不自动
+        切模式或使能扭矩，硬件前置仍由固件检查。先查询支持及非忙/锁定状态，
+        03/00只发送一次，然后等待新generation的六轴完成与锁定确认。
+        返回终态字典，固件FAILED也返回字典且completed=False；串口发送不等于
+        完成。超时抛ZeroCalibrationTimeout（含last_status），不能自动重试调零。
+        前置拒绝或异常完成抛ZeroCalibrationError；任何退出均不自动恢复扭矩。
+        """
+        return zero_calibration_transaction.exchange(self, timeout, calibrate=True)
+
+    def get_current_feedback(self, timeout=1.0, *, version=2):
+        """@brief 只读请求最新六轴实测、请求和输出电流，不保存历史缓存。
+        @param version 反馈版本2或3；3包含故障隔离与恢复状态。
+        @param timeout 本次等待上限，单位s；超时不代表设备动作已撤销。
+        @return 六轴实际反馈字典；正常通信超时时按接口返回空值。
+
+        不要求 CURRENT 或扭矩使能。joints 按 ID1~ID6 排列，各电流字段单位
+        为 A；position 为有符号计数，position_encoded 保留HLS寄存器原始编码。
+        每圈4096计数；sample_timestamp_ms/sample_age_ms 为 ms。
+        每轴 valid 为 False 或采样过期时，不应将数值当作有效实测零电流；
+        requested_ampere/output_ampere 也不是测量值或实测力矩。
+        output_ampere 是控制器限流/斜坡后的软件目标，按1mA封装；总线发送时
+        还会量化为6.5mA/raw，不代表舵机寄存器具有1mA控制分辨率或已读回目标。
+
+        :param timeout: 等待响应的正数秒，默认 1.0。
+        :return: v2 反馈字典，含模式、故障、最近请求结果和六轴值；发送失败
+            或超时返回 None。反馈中的 phase 可以为 ACCEPTED。
+        :raises ValueError: 超时非法，响应损坏或固件只支持旧版反馈。
+        """
+        if version not in (2, 3):
+            raise ValueError('反馈版本须为2或3')
+        result = self._force_exchange(0x24, force_protocol.frame(0x24, bytes((version,))), timeout)
+        if result is not None and result['version'] != version:
+            raise ValueError('固件未提供请求的反馈版本')
+        return result
+
+
+    def clear_fault_isolation(self, timeout=3.0):
+        """@brief 发送一次清除请求，由固件核验后恢复当前位置功能。
+        @param timeout 等待终态的秒数；超时通过查询核对，不重发清除动作。
+        @return status为no_fault、cleared、fault_present或recovery_failed，附原因和请求编号。
+        @exception ValueError 超时参数无效。
+        """
+        import math
+        if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not math.isfinite(timeout) or timeout <= 0:
+            raise ValueError('恢复超时须为正数秒')
+        names = ('recovery_failed', 'no_fault', 'cleared', 'fault_present', 'recovery_failed')
+        messages = ('恢复结果尚未确认', '当前无故障', '故障隔离已清除，已恢复当前位置功能',
+                    '故障仍存在，保持隔离', '恢复失败，需核对当前隔离状态')
+        with self._force_transaction_lock:
+            try:
+                capability = self.get_current_feedback(timeout=min(timeout, 1.0), version=3)
+            except (ValueError, OSError) as error:
+                return dict(status='recovery_failed', message='隔离查询失败，清除请求未发送',
+                            reason='INVALID' if isinstance(error, ValueError) else 'TRANSPORT',
+                            detail=str(error), request_id=None, confirmed=False)
+            if capability is None:
+                return dict(status='recovery_failed', message='隔离查询未确认，清除请求未发送',
+                            reason='UNCONFIRMED', request_id=None, confirmed=False)
+            self._force_request_id = capability["request_id"]
+            outcome = None
+            try:
+                outcome = self._force_command(9, timeout=timeout)
+                snapshot = self.get_current_feedback(timeout=min(timeout, 1.0), version=3)
+            except (ValueError, OSError) as error:
+                return dict(status='recovery_failed', message='恢复响应未确认，请只读查询当前状态',
+                            reason='INVALID' if isinstance(error, ValueError) else 'TRANSPORT',
+                            detail=str(error), request_id=self._force_request_id, confirmed=False,
+                            transaction=outcome, feedback=None)
+            request_id = self._force_request_id
+            if outcome is not None and outcome['result'] and (
+                    snapshot is None or snapshot['clear_request_id'] != request_id):
+                return dict(status='recovery_failed', message='固件拒绝了本次恢复请求',
+                            reason=force_protocol.RESULT_NAMES[outcome['result']],
+                            request_id=request_id, confirmed=True, transaction=outcome, feedback=snapshot)
+            if snapshot is None or snapshot['clear_request_id'] != request_id or snapshot['clear_pending']:
+                return dict(status='recovery_failed', message='恢复结果未确认，请只读查询当前状态',
+                            reason='UNCONFIRMED', request_id=request_id, confirmed=False,
+                            transaction=outcome, feedback=snapshot)
+            result = snapshot['clear_result']
+            return dict(status=names[result], message=messages[result],
+                        reason=force_protocol.RESULT_NAMES[snapshot['clear_reason']],
+                        reason_text=('成功', '参数错误', '固件不支持', '模式不符', '事务忙', '反馈过期', '模型不可用', '故障仍存在或核验失败')[snapshot['clear_reason']],
+                        request_id=request_id, confirmed=result != 0,
+                        transaction=outcome, feedback=snapshot)
+
+    def select_gravity_profile(self, profile_id, timeout=3.0):
+        """@brief 在 POSITION 且扭矩关闭时选择整臂重力模型，清理补偿状态。
+        @param profile_id 板端重力模型编号，模型是否可用由固件判断。
+        @param timeout 本次等待上限，单位s；超时不代表设备动作已撤销。
+        @return 模型选择事务的实际终态，成功不等于扭矩已使能。
+        @exception ValueError 当前接口的输入、状态或执行条件不满足时抛出；不据异常自动重放控制。
+
+        选择本身不使能重力补偿。当前内置 ID1 为灵动，ID0 表示无模型，
+        ID2 为 UR：默认候选关闭时不可用，显式试验构建可注册；未注册时返回 MODEL。
+        候选可用不等于实机验收，也不开放未验收的 HOLD 轴。
+        选择成功后仍需显式进入 CURRENT、使能扭矩并开启重力补偿。
+
+        :param profile_id: 0~255 的整型模型编号，可用性由固件判断。
+        :param timeout: 等待终态的正数秒，默认 3.0；ACCEPTED 不视为完成。
+        :return: 终态字典（包括模式、忙或模型不可用等失败）；发送失败或
+            超时返回 None。超时不保证板端未切换模型。
+        :raises ValueError: 编号、超时非法或响应帧损坏。
+        """
+        if isinstance(profile_id, bool) or not isinstance(profile_id, int) or not 0 <= profile_id <= 255:
+            raise ValueError("profile_id must be a byte")
+        return self._force_command(4, bytes((profile_id,)), timeout)
+
+    def get_gravity_model_identity(self, profile_id=3, timeout=1.0):
+        """@brief 只读查询已编译模型和逐台配置摘要，并核对本次nonce。
+        @param profile_id 模型编号，默认3。
+        @param timeout 响应等待秒数。
+        @return 模型可用状态及两个SHA256摘要。
+        """
+        return gravity_handover.query_model_identity(self,profile_id,timeout)
+
+    def handover_gravity_compensation(self, enabled, expected_model_sha256,
+                                     expected_config_sha256, timeout=1.0, *, expected_mount='current'):
+        """@brief 单次请求独立试验固件的位置与重力带载接管。
+        @param enabled 为真进入重力，为假返回位置保持。
+        @param expected_model_sha256 冻结候选模型摘要。
+        @param expected_config_sha256 配套逐台配置摘要。
+        @param timeout 请求终态等待秒数，超时后需只读核对原事务。
+        @param expected_mount 与冻结候选一致的安装标志，默认current。
+        @return 控制器实际终态，失败保留结果码，超时返回空值。
+        """
+        return gravity_handover.handover_gravity(self,enabled,expected_model_sha256,
+                                                expected_config_sha256,timeout,
+                                                expected_mount=expected_mount)
+
+    def select_teleop_source(self, timeout=3.0):
+        """@brief 在整臂 CURRENT 下显式选择 TELEOP 电流源。
+        @param timeout 本次等待上限，单位s；超时不代表设备动作已撤销。
+        @return 电流来源切换事务终态，仍需显式管理扭矩使能。
+
+        固件先将原来源输出归零，再按遥操链路的独立样本超时规则输出；
+        不隐式切换物理模式或使能扭矩，实际输出仍需 torque_on。
+
+        :param timeout: 等待来源切换终态的正数秒，默认 3.0；
+            ACCEPTED 不视为完成。
+        :return: 终态字典（含模式/反馈/故障等失败）；发送失败或超时返回
+            None。超时不保证原电流来源仍有效。
+        :raises ValueError: 超时非法或响应帧损坏。
+        """
+        return self._force_command(5, timeout=timeout)
+
 
     def set_gravity_compensation(self, enabled: bool, timeout: float = 1.0) -> Optional[Dict]:
-        """
-        手动开启或关闭 STM32 板端重力补偿。
+        """@brief 手动开启或关闭 STM32 板端重力补偿。
+        @param enabled 期望的扭矩使能读回状态。
+        @param timeout 本次等待上限，单位s；超时不代表设备动作已撤销。
+        @return 重力来源状态字典，可能仍为PENDING，须继续核验。
 
-        此命令由 STM32 负责切换 ID2/ID3/ID5 的电流模式、计算重力矩并安全退出；
-        SDK 不直接向单个 HLS 舵机写补偿电流。
+        先显式调用 set_control_mode("current") 并确认 completed；开启还要求
+        当前模型标定有效，实际输出需显式使能扭矩。此命令选择或清除整臂
+        重力电流源，SDK 不直接向单个 HLS 舵机写补偿电流。
 
-        :param enabled: True 开启补偿，False 关闭并恢复位置模式。
-        :param timeout: 等待 ACK 的最大时间（秒）。
-        :return: 状态字典，超时或发送失败时返回 None。
+        :param enabled: True 开启补偿，False 清零并保留电流模式。
+        :param timeout: 等待此兼容接口响应的正数秒，默认 1.0。
+        :return: 状态字典（含失败），可能仍处于 PENDING，不能据响应到达
+            推断已完成；应继续查询 get_gravity_compensation_status。
+            超时或发送失败时返回 None。
+        :raises ValueError: 超时非法或响应帧损坏。
         """
         return self._gravity_compensation_transaction(
             self.GRAVITY_COMP_ACTION_ENABLE if enabled else self.GRAVITY_COMP_ACTION_DISABLE,
@@ -487,285 +715,75 @@ class ServoDriver:
         )
 
     def get_gravity_compensation_status(self, timeout: float = 1.0) -> Optional[Dict]:
-        """获取板端重力补偿状态及当前实际写入 ID2/ID3/ID5 的电流。"""
+        """@brief 只读获取板端补偿状态和 ID2/ID3/ID5 输出电流（raw，0.0065 A/LSB）。
+        @param timeout 本次等待上限，单位s；超时不代表设备动作已撤销。
+        @return 兼容重力状态；raw电流字段是输出而非实测。
+
+        此兼容接口的电流不是测量值；六轴实测电流使用 get_current_feedback。
+        timeout 为正数秒；返回状态字典（可能 PENDING 或失败），超时或发送
+        失败返回 None。非法超时或损坏响应抛出 ValueError。
+        """
         return self._gravity_compensation_transaction(
             self.GRAVITY_COMP_ACTION_GET_STATUS,
             timeout,
         )
 
     def preview_gravity_compensation(self, timeout: float = 1.0) -> Optional[Dict]:
-        """
-        只计算板端模型结果，不切换模式、不向舵机写电流。
+        """@brief 只计算板端模型结果，不切换模式、不向舵机写电流。
+        @param timeout 本次等待上限，单位s；超时不代表设备动作已撤销。
+        @return 只计算的参考模型输出、位置和兼容电流字段。
 
         返回本次参与计算的 position、q2/q3/q5、tau2/tau3/tau5 和理论电流。
+        position 为编码器原始值，q 单位 rad，tau 单位 N·m；兼容字段
+        current_id2/3/5 单位 raw（0.0065 A/LSB），不是实测电流。timeout 为
+        正数秒；返回预览字典（含模型不可用等失败），发送失败或超时返回
+        None。非法超时或损坏响应抛出 ValueError。
         """
         return self._gravity_compensation_transaction(
             self.GRAVITY_COMP_ACTION_PREVIEW_MODEL,
             timeout,
         )
 
-    def enable_current_position_control(self, timeout: float = 1.0) -> Optional[Dict]:
-        """开启 0x06/0x22，并将当前六关节姿态锁存为位置目标。"""
-        return self._current_position_transaction(self.CURRENT_POSITION_ACTION_ENABLE, timeout)
-
-    def disable_current_position_control(self, timeout: float = 1.0) -> Optional[Dict]:
-        """关闭 0x06/0x22 电流位置控制状态。"""
-        return self._current_position_transaction(self.CURRENT_POSITION_ACTION_DISABLE, timeout)
-
-    def set_current_position_targets(self, positions: List[int], timeout: float = 1.0) -> Optional[Dict]:
-        """
-        设置六关节的 position 目标（0~4095）。
-
-        当前阶段 ID2 使用实时重力补偿，ID3 使用重力前馈加位置电流控制，ID5 锁存腕部姿态。
-        """
-        if len(positions) != 6:
-            raise ValueError(f"Expected 6 target positions, got {len(positions)}")
-        if any(not isinstance(position, (int, np.integer)) or position < 0 or position > 4095 for position in positions):
-            raise ValueError("Each target position must be an integer in [0, 4095]")
-        return self._current_position_transaction(
-            self.CURRENT_POSITION_ACTION_SET_TARGETS,
-            timeout,
-            positions=[int(position) for position in positions],
-        )
-
-    def get_current_position_control_status(self, timeout: float = 1.0) -> Optional[Dict]:
-        """读取 0x06/0x22 的状态、板端目标和 ID2/ID3/ID5 实时电流。"""
-        return self._current_position_transaction(self.CURRENT_POSITION_ACTION_GET_STATUS, timeout)
-
-    def get_current_position_control_debug(self, timeout: float = 1.0) -> Optional[Dict]:
-        """只读获取 ID3 的内部参考、速度、积分和破静摩擦诊断项。"""
-        return self._current_position_transaction(self.CURRENT_POSITION_ACTION_GET_DEBUG, timeout)
-
-    def preview_current_position_id3_prepose(self, timeout: float = 1.0) -> Optional[Dict]:
-        """
-        预览协同控制的 ID3 预备姿态，不会写入新目标或驱动机械臂移动。
-
-        板端在 ID3 当前值附近搜索，并返回模型预测能降低 |ID2 重力电流|
-        的 ID3 目标位置。调用方应显示结果并由操作者确认后再下发目标。
-        """
-        return self._current_position_transaction(
-            self.CURRENT_POSITION_ACTION_PREVIEW_ID3_PREPOSE,
-            timeout,
-        )
-
-    def _current_position_transaction(self,
-                                      action: int,
-                                      timeout: float,
-                                      positions: Optional[List[int]] = None) -> Optional[Dict]:
-        """独占串口完成一次 0x06/0x22 请求/响应。"""
-        if timeout <= 0:
-            raise ValueError("timeout must be positive")
-
-        was_update_thread_running = self.is_update_thread_running()
-        if was_update_thread_running:
-            self.stop_update_thread()
-
-        try:
-            if hasattr(self.serial_comm, "_rx_buffer"):
-                self.serial_comm._rx_buffer.clear()
-            if getattr(self.serial_comm, "serial_port", None) is not None:
-                self.serial_comm.serial_port.reset_input_buffer()
-
-            frame = self._build_current_position_frame(action, positions)
-            if not self.serial_comm.send_data(frame):
-                return None
-
-            deadline = time.monotonic() + timeout
-            while time.monotonic() < deadline:
-                response = self.serial_comm.read_frame()
-                if response is None:
-                    time.sleep(0.002)
-                    continue
-                if (len(response) < 7 or response[1] != self.CMD_JOINT
-                        or response[2] != self.FUNC_CURRENT_POSITION_CONTROL):
-                    continue
-                if response[4] != action:
-                    continue
-                return self._parse_current_position_response(response)
-
-            logger.warning("Timed out waiting for current position control response")
-            return None
-        finally:
-            if was_update_thread_running and self.serial_comm.is_connected():
-                self.start_update_thread()
-
-    def _build_current_position_frame(self,
-                                      action: int,
-                                      positions: Optional[List[int]] = None) -> List[int]:
-        """构建 0x06/0x22 电流位置控制帧。"""
-        if action not in (
-            self.CURRENT_POSITION_ACTION_DISABLE,
-            self.CURRENT_POSITION_ACTION_ENABLE,
-            self.CURRENT_POSITION_ACTION_SET_TARGETS,
-            self.CURRENT_POSITION_ACTION_GET_STATUS,
-            self.CURRENT_POSITION_ACTION_PREVIEW_ID3_PREPOSE,
-            self.CURRENT_POSITION_ACTION_GET_DEBUG,
-        ):
-            raise ValueError(f"Unsupported current position action: {action}")
-
-        data = [action]
-        if action == self.CURRENT_POSITION_ACTION_SET_TARGETS:
-            if positions is None or len(positions) != 6:
-                raise ValueError("SET_TARGETS requires six positions")
-            for position in positions:
-                data.extend([position & 0xFF, (position >> 8) & 0xFF])
-        elif positions is not None:
-            raise ValueError("Only SET_TARGETS accepts positions")
-
-        frame = [
-            self.FRAME_HEADER,
-            self.CMD_JOINT,
-            self.FUNC_CURRENT_POSITION_CONTROL,
-            len(data),
-            *data,
-            0x00,
-            self.FRAME_FOOTER,
-        ]
-        frame[-2] = self.serial_comm.calculate_checksum(frame[1:-2])
-        return frame
-
-    def _parse_current_position_response(self, frame: List[int]) -> Dict:
-        """解析 0x06/0x22 的位置控制状态回包。"""
-        if (len(frame) < 39 or frame[1] != self.CMD_JOINT
-                or frame[2] != self.FUNC_CURRENT_POSITION_CONTROL or frame[3] not in (33, 35, 45, 46, 52, 56, 58)):
-            raise ValueError("Invalid current position control response frame")
-
-        if frame[3] == 35 and len(frame) < 41:
-            raise ValueError("Truncated extended current position control response frame")
-        if frame[3] == 46 and len(frame) < 52:
-            raise ValueError("Truncated ID2 stall-debug current position control response frame")
-        if frame[3] == 52 and len(frame) < 58:
-            raise ValueError("Truncated ID3 prepose preview response frame")
-        if frame[3] == 56 and len(frame) < 62:
-            raise ValueError("Truncated ID3 controller-debug response frame")
-        if frame[3] == 58 and len(frame) < 64:
-            raise ValueError("Truncated extended ID3 controller-debug response frame")
-        if frame[3] == 45 and len(frame) < 51:
-            raise ValueError("Truncated ID2 current position control response frame")
-
-        action = frame[4]
-        state = frame[5]
-        fault = frame[6]
-        targets = list(struct.unpack_from("<6H", bytes(frame), 7))
-        actual_id3, current_id3, error_id3_ticks = struct.unpack_from("<Hhh", bytes(frame), 19)
-        actual_id5, current_id5, error_id5_ticks = struct.unpack_from("<Hhh", bytes(frame), 25)
-        gravity_current_id3, pd_current_id3, bias_current_id3 = struct.unpack_from("<hhh", bytes(frame), 31)
-        current_id2 = struct.unpack_from("<h", bytes(frame), 37)[0] if frame[3] == 35 else 0
-        actual_id2, error_id2_ticks, gravity_current_id2, pd_current_id2, bias_current_id2 = (
-            struct.unpack_from("<Hhhhh", bytes(frame), 39)
-            if frame[3] in (45, 46, 52, 56, 58) else (0, 0, 0, 0, 0)
-        )
-        id2_stall_cycles = frame[49] if frame[3] in (46, 52, 56, 58) else 0
-        if frame[3] in (45, 46, 52, 56, 58):
-            current_id2 = struct.unpack_from("<h", bytes(frame), 37)[0]
-        id3_prepose_target = None
-        predicted_id2_gravity_current = None
-        id3_prepose_offset_ticks = None
-        if frame[3] == 52:
-            id3_prepose_target, predicted_id2_gravity_current, id3_prepose_offset_ticks = (
-                struct.unpack_from("<Hhh", bytes(frame), 50)
-            )
-        id3_reference = None
-        id3_control_error_ticks = None
-        id3_filtered_velocity_ticks_per_second = None
-        id3_integral_current = None
-        id3_breakaway_current = None
-        id3_stall_cycles = 0
-        id3_control_flags = 0
-        if frame[3] == 56:
-            (
-                id3_reference,
-                id3_control_error_ticks,
-                id3_filtered_velocity_ticks_per_second,
-                id3_integral_current,
-                id3_breakaway_current,
-                id3_stall_cycles,
-                id3_control_flags,
-            ) = (*struct.unpack_from("<Hhhhh", bytes(frame), 50), 0, 0)
-        elif frame[3] == 58:
-            (
-                id3_reference,
-                id3_control_error_ticks,
-                id3_filtered_velocity_ticks_per_second,
-                id3_integral_current,
-                id3_breakaway_current,
-                id3_stall_cycles,
-                id3_control_flags,
-            ) = struct.unpack_from("<HhhhhBB", bytes(frame), 50)
-        return {
-            "action": action,
-            "state": state,
-            "state_name": self.CURRENT_POSITION_STATE_NAMES.get(state, f"UNKNOWN({state})"),
-            "fault": fault,
-            "fault_name": self.CURRENT_POSITION_FAULT_NAMES.get(fault, f"UNKNOWN({fault})"),
-            "targets": targets,
-            "current_id2": current_id2,
-            "actual_id2": actual_id2,
-            "error_id2_ticks": error_id2_ticks,
-            "gravity_current_id2": gravity_current_id2,
-            "pd_current_id2": pd_current_id2,
-            "bias_current_id2": bias_current_id2,
-            "stall_cycles_id2": id2_stall_cycles,
-            "actual_id3": actual_id3,
-            "current_id3": current_id3,
-            "error_id3_ticks": error_id3_ticks,
-            "actual_id5": actual_id5,
-            "current_id5": current_id5,
-            "error_id5_ticks": error_id5_ticks,
-            "gravity_current_id3": gravity_current_id3,
-            "pd_current_id3": pd_current_id3,
-            "bias_current_id3": bias_current_id3,
-            "id3_prepose_target": id3_prepose_target,
-            "predicted_id2_gravity_current": predicted_id2_gravity_current,
-            "id3_prepose_offset_ticks": id3_prepose_offset_ticks,
-            "id3_reference": id3_reference,
-            "id3_control_error_ticks": id3_control_error_ticks,
-            "id3_filtered_velocity_ticks_per_second": id3_filtered_velocity_ticks_per_second,
-            "id3_integral_current": id3_integral_current,
-            "id3_breakaway_current": id3_breakaway_current,
-            "id3_stall_cycles": id3_stall_cycles,
-            "id3_control_flags": id3_control_flags,
-        }
 
     def _gravity_compensation_transaction(self,
                                           action: int,
                                           timeout: float) -> Optional[Dict]:
-        """独占串口完成一次 0x06/0x21 请求/响应，避免状态线程抢走 ACK。"""
-        if timeout <= 0:
-            raise ValueError("timeout must be positive")
+        with self._force_transaction_lock:
+            if not math.isfinite(timeout) or timeout <= 0:
+                raise ValueError("timeout must be positive")
 
-        was_update_thread_running = self.is_update_thread_running()
-        if was_update_thread_running:
-            self.stop_update_thread()
+            was_update_thread_running = self.is_update_thread_running()
+            if was_update_thread_running:
+                self.stop_update_thread()
 
-        try:
-            if hasattr(self.serial_comm, "_rx_buffer"):
-                self.serial_comm._rx_buffer.clear()
-            if getattr(self.serial_comm, "serial_port", None) is not None:
-                self.serial_comm.serial_port.reset_input_buffer()
+            try:
+                if hasattr(self.serial_comm, "_rx_buffer"):
+                    self.serial_comm._rx_buffer.clear()
+                if getattr(self.serial_comm, "serial_port", None) is not None:
+                    self.serial_comm.serial_port.reset_input_buffer()
 
-            frame = self._build_gravity_compensation_frame(action)
-            if not self.serial_comm.send_data(frame):
+                frame = self._build_gravity_compensation_frame(action)
+                if not self.serial_comm.send_data(frame):
+                    return None
+
+                deadline = time.monotonic() + timeout
+                while time.monotonic() < deadline:
+                    response = self.serial_comm.read_frame()
+                    if response is None:
+                        time.sleep(0.002)
+                        continue
+                    if (len(response) < 7 or response[1] != self.CMD_JOINT
+                            or response[2] != self.FUNC_ADVANCED_CURRENT_CONTROL):
+                        continue
+                    if response[4] != action:
+                        continue
+                    return self._parse_gravity_compensation_response(response)
+
+                logger.warning("Timed out waiting for gravity compensation response")
                 return None
-
-            deadline = time.monotonic() + timeout
-            while time.monotonic() < deadline:
-                response = self.serial_comm.read_frame()
-                if response is None:
-                    time.sleep(0.002)
-                    continue
-                if (len(response) < 7 or response[1] != self.CMD_JOINT
-                        or response[2] != self.FUNC_ADVANCED_CURRENT_CONTROL):
-                    continue
-                if response[4] != action:
-                    continue
-                return self._parse_gravity_compensation_response(response)
-
-            logger.warning("Timed out waiting for gravity compensation response")
-            return None
-        finally:
-            if was_update_thread_running and self.serial_comm.is_connected():
-                self.start_update_thread()
+            finally:
+                if was_update_thread_running and self.serial_comm.is_connected():
+                    self.start_update_thread()
 
     def _build_gravity_compensation_frame(self, action: int) -> List[int]:
         """构建 AA 06 21 01 action crc FF 板端重力补偿协议帧。"""
@@ -790,11 +808,11 @@ class ServoDriver:
         return frame
 
     def _parse_gravity_compensation_response(self, frame: List[int]) -> Dict:
-        """解析 0x06/0x21 状态或纯模型预览回包。"""
         if (len(frame) < 15 or frame[1] != self.CMD_JOINT
                 or frame[2] != self.FUNC_ADVANCED_CURRENT_CONTROL):
             raise ValueError("Invalid gravity compensation response frame")
 
+        force_protocol.payload(frame, self.FUNC_ADVANCED_CURRENT_CONTROL)
         action = frame[4]
         payload_length = frame[3]
         state = frame[5]
@@ -813,7 +831,7 @@ class ServoDriver:
         }
 
         if action == self.GRAVITY_COMP_ACTION_PREVIEW_MODEL:
-            if payload_length != 45 or len(frame) < 51:
+            if payload_length != 45 or len(frame) != 51:
                 raise ValueError("Invalid gravity compensation preview response length")
             unpacked = struct.unpack_from("<6Hffffff", bytes(frame), 13)
             result.update({
@@ -830,58 +848,13 @@ class ServoDriver:
 
         return result
 
-    def _build_hls_current_frame(self,
-                                 servo_id: int,
-                                 action: str,
-                                 current: int = 0) -> List[int]:
-        """
-        构造HLS电流测试用户协议帧。
-
-        帧格式：
-        AA 07 func len data... crc FF
-        func=0x00：进入电流模式，data=[id]
-        func=0x01：写目标电流，data=[id, current_l, current_h]
-        func=0x02：切回位置模式，data=[id]
-        """
-        if servo_id < 1 or servo_id > 253:
-            raise ValueError(f"servo_id out of range: {servo_id}")
-
-        action_to_func = {
-            "current_mode": 0x00,
-            "write_current": 0x01,
-            "position_mode": 0x02,
-            "calibrate_position": 0x03,
-        }
-        if action not in action_to_func:
-            raise ValueError(f"Unsupported HLS current action: {action}")
-
-        func = action_to_func[action]
-        data = [servo_id & 0xFF]
-
-        if action == "write_current":
-            # 这里发送有符号int16的小端原始值，固件再转换为HLS的方向位编码。
-            if current < -32768 or current > 32767:
-                raise ValueError(f"current out of int16 range: {current}")
-            current_u16 = current & 0xFFFF
-            data.extend([current_u16 & 0xFF, (current_u16 >> 8) & 0xFF])
-
-        frame = [
-            self.FRAME_HEADER,
-            self.CMD_HLS_CURRENT,
-            func,
-            len(data),
-            *data,
-            0x00,
-            self.FRAME_FOOTER,
-        ]
-        frame[-2] = self.serial_comm.calculate_checksum(frame[1:-2])
-        return frame
 
     def _build_joint_frame(self,
                            joint_angles: Optional[List[float]] = None,
                            gripper_value: Optional[float] = None,
                            speed_deg_s: Union[int, float, List[float], np.ndarray] = 10,
                            gripper_speed_deg_s: Optional[float] = None) -> List[int]:
+        # 6 joints * 4 bytes (value + speed) + 1 gripper * 4 bytes (value + speed) = 28 bytes
         """
         Build combined joint + gripper + speed control frame (CMD=0x06, FUNC=0x03)
 
@@ -891,7 +864,6 @@ class ServoDriver:
         :param gripper_speed_deg_s: Gripper speed in degrees per second. If None, uses default 5500 ticks/s (≈483.4 deg/s)
         :return: Frame byte list
         """
-        # 6 joints * 4 bytes (value + speed) + 1 gripper * 4 bytes (value + speed) = 28 bytes
         DATA_LENGTH = 0x1C
         FRAME_SIZE = 1 + 1 + 1 + 1 + DATA_LENGTH + 1 + 1  # header + cmd + func + len + data + checksum + footer
 
@@ -986,13 +958,13 @@ class ServoDriver:
         return frame
 
     def _rad_to_hardware_value(self, angle_rad: float) -> int:
+        # Range check in radians
         """
         Convert radians to hardware value (0-4095)
 
         :param angle_rad: Angle (radians)
         :return: Hardware value (0-4095)
         """
-        # Range check in radians
         if angle_rad < -math.pi or angle_rad > math.pi:
             logger.warning(f"Angle out of range: {angle_rad:.2f} rad, will be clipped")
             angle_rad = max(-math.pi, min(math.pi, angle_rad))
@@ -1002,6 +974,7 @@ class ServoDriver:
         return max(0, min(4095, value))
 
     def _value_to_hardware_value_speed(self, speed_deg_s: Union[int, float]) -> int:
+        # Hardware speed range: 50-5000 ticks/s (step 50)
         """
         Converts speed from degrees per second to hardware value (50-5000, step 50).
         Mapping: 360 deg/s = 4096 ticks/s, so 50 ticks/s ≈ 4.39 deg/s, 5000 ticks/s ≈ 439.45 deg/s.
@@ -1009,7 +982,6 @@ class ServoDriver:
         :param speed_deg_s: The desired speed in degrees per second (4.39-439.45, required range)
         :return: A corresponding raw integer speed value (50-5000, multiple of 50)
         """
-        # Hardware speed range: 50-5000 ticks/s (step 50)
         MIN_HARDWARE_VALUE = 50
         MAX_HARDWARE_VALUE = 5000
         STEP_SIZE = 50
@@ -1039,6 +1011,7 @@ class ServoDriver:
         return max(MIN_HARDWARE_VALUE, min(MAX_HARDWARE_VALUE, int(hardware_value)))
 
     def _gripper_speed_deg_s_to_ticks(self, speed_deg_s: float) -> int:
+        # Known mapping: 360 deg/s = 4096 ticks/s
         """
         Converts gripper speed from degrees per second to hardware ticks/s.
         Mapping: 360 deg/s = 4096 ticks/s.
@@ -1047,12 +1020,12 @@ class ServoDriver:
         :param speed_deg_s: Gripper speed in degrees per second
         :return: Hardware speed value in ticks/s
         """
-        # Known mapping: 360 deg/s = 4096 ticks/s
         DEG_PER_TICK_PER_SEC = 360.0 / 4096.0
         hardware_value = speed_deg_s / DEG_PER_TICK_PER_SEC
         return int(round(hardware_value))
 
     def _gripper_speed_ticks_to_deg_s(self, speed_ticks: int) -> float:
+        # Known mapping: 360 deg/s = 4096 ticks/s
         """
         Converts gripper speed from hardware ticks/s to degrees per second.
         Mapping: 360 deg/s = 4096 ticks/s.
@@ -1060,6 +1033,5 @@ class ServoDriver:
         :param speed_ticks: Gripper speed in ticks/s
         :return: Speed in degrees per second
         """
-        # Known mapping: 360 deg/s = 4096 ticks/s
         DEG_PER_TICK_PER_SEC = 360.0 / 4096.0
         return speed_ticks * DEG_PER_TICK_PER_SEC

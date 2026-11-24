@@ -49,6 +49,29 @@ venv.bak/
 
 
 logs/
+/outputs/
 # Other
 # Thumbs.db
 # ehthumbs.db
+
+# 标定会话、逐帧记录及文档中使用的输出目录。
+*.jsonl
+/calibration-*/
+/candidate-*/
+/comparison-plots/
+
+# 本地回归测试仅用于维护，不随SDK上传或进入wheel。
+/tests/
+
+# 本地维护工具和参考资料。
+/tools/
+/docs/Doxyfile.sdk
+/docs/doxygen-scope.toml
+/docs/protocol-examples/
+/docs/repository-management.md
+/docs/three-control-modes.md
+/docs/ur-wrist-mount.md
+/docs/故障隔离与恢复.md
+/docs/demo25-mit-control.md
+/docs/current-target-vs-limit.md
+/docs/hls-force-protocol.md

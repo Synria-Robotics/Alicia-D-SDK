@@ -22,7 +22,7 @@ The **Alicia-D SDK** is a Python toolkit for controlling the "Alicia-D" series o
 <p align="center"><img src="./imgs/logo.jpeg" width="400" /></p>
 
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Python](https://img.shields.io/badge/Python-3.8%2B-blue.svg)](https://www.python.org/)
+[![Python](https://img.shields.io/badge/Python-3.11-blue.svg)](https://www.python.org/)
 
 **Developed by [Synria Robotics Co., Ltd.](https://synriarobotics.ai)** 🤖
 
@@ -65,14 +65,14 @@ The **Alicia-D SDK** is a Python toolkit for controlling the "Alicia-D" series o
 │   ├── api
 │   │   └── synria_robot_api.py      # User-level API
 │   ├── execution
-│   │   └── hardware_executor.py     # Execution layer
+│   │   └── trajectory_executor.py     # Execution layer
 │   ├── hardware
 │   │   ├── serial_comm.py           # Serial communication
 │   │   ├── data_parser.py           # Data parser
 │   │   └── servo_driver.py          # Servo driver
 │   ├── __init__.py
 │   └── utils
-│       ├── calculate.py             # Calculation utilities
+│       ├── trajectory_utils.py             # Calculation utilities
 │       └── logger/                  # Logging system
 ├── docs
 │   ├── api_reference.md             # API reference
@@ -92,26 +92,32 @@ The **Alicia-D SDK** is a Python toolkit for controlling the "Alicia-D" series o
 │   ├── 09_demo_joint_traj.py        # Joint space trajectory planning
 │   ├── 10_demo_cartesian_traj.py    # Cartesian space trajectory planning
 │   ├── 11_benchmark_read_joints.py  # Joint reading performance benchmark
-│   └── 12_utmostFPS.py              # Maximum FPS test
+│   ├── 12_utmostFPS.py              # Maximum FPS test
+│   ├── 13_demo_gravity_compensation.py  # Gravity compensation
+│   ├── 14_demo_current_control.py       # Current control
+│   ├── 16_demo_fault_recovery.py        # J1 fault recovery
+│   └── 17_hls_zero_calibration.py       # HLS zero calibration
 ```
 
 ## Installation
 
+Download the source of branch `v6.1.9_Edev`. The SDK reports `6.1.9rc1`. From the source directory, install and activate the Python 3.11 environment with Conda.
+
 ```bash
-pip install alicia_d_sdk
+conda env create -f environment.yml
+conda activate Adsdk_ur
 ```
 
 ## Quick Start
 
-1.  Installation: Use `pip install alicia_d_sdk` or refer to the [Installation Guide](docs/installation.md)
-2.  Run examples:
+1.  Install the SDK from source. [Installation Guide](docs/installation_en.md)
+2.  Run the read-only examples from the source directory:
 ```bash
-cd examples
-python3 00_demo_read_version.py    # Read firmware version
-python3 03_demo_read_state.py      # Read status
-python3 04_demo_move_gripper.py    # Gripper control
-python3 05_demo_move_joint.py      # Joint movement
+python examples/00_demo_read_version.py    # Read firmware version
+python examples/03_demo_read_state.py      # Read arm state
 ```
+
+Demos 13 and 14 support firmware `6.1.9` and `6.2.0`. Demo 16 requires J1 isolation recovery and v3 feedback. Add `--status` to check isolation without issuing a clear request. [Examples Guide](docs/examples_en.md)
 
 ## Documentation
 

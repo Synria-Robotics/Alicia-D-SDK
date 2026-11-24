@@ -139,6 +139,8 @@ def main(args):
     
     # Initialize robot connection
     robot = create_robot(port=args.port)
+    if not robot.is_connected():
+        raise SystemExit(1)
     
     try:
         # Create a temporary args object for DragTeaching

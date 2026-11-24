@@ -27,6 +27,8 @@ def main(args):
                                       base_link=args.base_link,
                                       end_link=args.end_link,
                                       backend=args.backend)
+    if not robot.is_connected():
+        raise SystemExit(1)
 
     if not robot.is_connected():
         print("✗ Connection failed, please check serial port settings")

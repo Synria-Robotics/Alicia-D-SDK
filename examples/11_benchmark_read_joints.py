@@ -27,6 +27,8 @@ def main(args):
         port=args.port,
         gripper_type=args.gripper_type
     )
+    if not robot.is_connected():
+        raise SystemExit(1)
     
     try:
 

@@ -18,7 +18,7 @@
 
 
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Python](https://img.shields.io/badge/Python-3.8%2B-blue.svg)](https://www.python.org/)
+[![Python](https://img.shields.io/badge/Python-3.11-blue.svg)](https://www.python.org/)
 
 
 ---
@@ -62,14 +62,14 @@
 │   ├── api
 │   │   └── synria_robot_api.py      # 用户层API
 │   ├── execution
-│   │   └── hardware_executor.py     # 执行层
+│   │   └── trajectory_executor.py     # 执行层
 │   ├── hardware
 │   │   ├── serial_comm.py           # 串口通信
 │   │   ├── data_parser.py           # 数据解析
 │   │   └── servo_driver.py          # 舵机数据发送
 │   ├── __init__.py
 │   └── utils
-│       ├── calculate.py             # 控制计算函数
+│       ├── trajectory_utils.py             # 控制计算函数
 │       └── logger/                  # 日志系统
 ├── docs
 │   ├── api_reference.md             # API参考
@@ -89,26 +89,32 @@
 │   ├── 09_demo_joint_traj.py        # 关节空间轨迹规划
 │   ├── 10_demo_cartesian_traj.py    # 笛卡尔空间轨迹规划
 │   ├── 11_benchmark_read_joints.py  # 关节读取性能测试
-│   └── 12_utmostFPS.py              # 最大帧率测试
+│   ├── 12_utmostFPS.py              # 最大帧率测试
+│   ├── 13_demo_gravity_compensation.py  # 重力补偿
+│   ├── 14_demo_current_control.py       # 电流控制
+│   ├── 16_demo_fault_recovery.py        # J1故障恢复
+│   └── 17_hls_zero_calibration.py       # 力控调零
 ```
 
 ## 安装
 
+下载 `v6.1.9_Edev` 分支源码，SDK 版本为 `6.1.9rc1`。在源码根目录运行以下命令，使用 Conda 安装并激活 Python 3.11 环境。
+
 ```bash
-pip install alicia_d_sdk
+conda env create -f environment.yml
+conda activate Adsdk_ur
 ```
 
 ## 快速开始
 
-1.  安装：使用 `pip install alicia_d_sdk` 或参见 [安装指南](docs/installation.md)
-2.  运行示例：
+1.  从源码安装 SDK。 [安装指南](docs/installation.md)
+2.  在源码根目录运行只读示例：
 ```bash
-cd examples
-python3 00_demo_read_version.py    # 读取固件版本
-python3 03_demo_read_state.py      # 读取状态
-python3 04_demo_move_gripper.py    # 夹爪控制
-python3 05_demo_move_joint.py      # 关节移动
+python examples/00_demo_read_version.py    # 读取固件版本
+python examples/03_demo_read_state.py      # 读取状态
 ```
+
+13/14号支持固件 `6.1.9` 和 `6.2.0`。16号要求固件支持 J1 隔离恢复和 v3 反馈，添加 `--status` 可只读查看隔离状态。 [示例说明](docs/examples.md)
 
 ## 文档
 

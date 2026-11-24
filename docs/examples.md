@@ -10,7 +10,7 @@
 examples/
 ├── 00_demo_read_version.py          # 读取版本号
 ├── 01_torque_switch.py               # 扭矩控制
-├── 02_demo_set_new_zero_configuration.py  # 设置新零点
+├── 02_demo_set_new_zero.py  # 设置新零点
 ├── 03_demo_read_state.py            # 读取状态
 ├── 04_demo_move_gripper.py          # 夹爪控制
 ├── 05_demo_move_joint.py            # 关节空间运动
@@ -20,7 +20,11 @@ examples/
 ├── 09_demo_joint_traj.py            # 关节空间轨迹规划
 ├── 10_demo_cartesian_traj.py        # 笛卡尔空间轨迹规划
 ├── 11_benchmark_read_joints.py      # 关节读取性能测试
-└── 12_utmostFPS.py                  # 最大帧率测试
+├── 12_utmostFPS.py                  # 最大帧率测试
+├── 13_demo_gravity_compensation.py
+├── 14_demo_current_control.py
+├── 16_demo_fault_recovery.py
+└── 17_hls_zero_calibration.py
 ```
 
 ## 📜 例程列表
@@ -61,20 +65,12 @@ python 01_torque_switch.py
 
 ---
 
-### 2. `02_demo_set_new_zero_configuration.py`
-将机械臂当前位置设置为新的零点。**此操作不可逆，请谨慎使用。**
+### 2. `02_demo_set_new_zero.py`
+统一标准/力控永久调零。先读控制板版本，新版再读六轴型号；型号混合或未知时拒绝。托稳失能、摆好机械零姿态分两次确认，只写一次，结束不恢复力矩。默认不记录，`--output`才保存；详情见[调零指南](hls-zero-calibration.md)。
 
-**参数说明：**
-- `--port`: 串口端口（可选）
-
-**适用场景：**
-- 机械臂首次使用或长时间未使用后
-- 关节角度出现偏差时
-- 需要重新建立零点参考时
-
-**使用方式：**
-```bash
-python 02_demo_set_new_zero_configuration.py
+```sh
+python 02_demo_set_new_zero.py --status
+python 02_demo_set_new_zero.py
 ```
 
 ---
@@ -107,6 +103,7 @@ python 03_demo_read_state.py --single
 
 ### 4. `04_demo_move_gripper.py`
 夹爪控制：控制夹爪张开或闭合到指定角度。夹爪值范围为 0-1000（0为完全闭合，1000为完全张开）。
+仅对已确认的ADF操作臂执行。ADL示教臂使用握把，提示后退出；未知身份同样跳过，不发送夹爪目标。
 
 **参数说明：**
 - `--port`: 串口端口（可选）
@@ -245,91 +242,20 @@ python 08_demo_drag_teaching.py --mode replay_only --save-motion my_demo
 ---
 
 ### 9. `09_demo_joint_traj.py`
-**关节空间轨迹规划与执行**
 
-演示如何使用关节空间轨迹规划生成平滑的关节轨迹，并通过多个路径点执行。
+生成关节路径点并规划轨迹。用 `--planner` 选择 `b_spline`（默认）或 `multi_segment`。默认先预览并确认，传入 `--execute` 会直接执行。
 
-**参数说明：**
-- `--port`: 串口端口（可选）
-- `--gripper_type`: 夹爪类型，默认 `50mm`
-- `--base_link`: 基座链路名称，默认 `base_link`
-- `--end_link`: 末端执行器链路名称，默认 `tool0`
-- `--no-record`: 禁用记录模式
-- `--save-file`: 保存记录的路径点文件路径
-- `--waypoints-file`: 从JSON文件加载路径点
-- `--num-waypoints`: 随机生成的路径点数量，默认 6
-- `--planner`: 规划器类型，可选 `b_spline` 或 `multi_segment`，默认 `b_spline`
-- `--duration`: 轨迹持续时间（B-Spline），默认 2.0 秒
-- `--num-points`: 轨迹点数（B-Spline），默认 800
-- `--bspline-degree`: B-Spline 度数，可选 3 或 5，默认 5
-- `--speed-deg-s`: 关节运动速度（度/秒），默认 20
-- `--plot`: 禁用轨迹可视化
-
-**功能说明：**
-- 支持手动记录路径点或从文件加载
-- 使用 B-Spline 或 Multi-Segment 规划器生成平滑轨迹
-- 支持夹爪轨迹插值
-- 可视化轨迹（可选）
-
-**使用方式：**
-```bash
-# 使用默认参数运行
-python 09_demo_joint_traj.py
-
-# 从文件加载路径点
-python 09_demo_joint_traj.py --waypoints-file waypoints.json
-
-# 使用 Multi-Segment 规划器
+```sh
 python 09_demo_joint_traj.py --planner multi_segment
 ```
 
----
-
 ### 10. `10_demo_cartesian_traj.py`
-**笛卡尔空间轨迹规划与执行**
 
-演示如何使用笛卡尔空间样条轨迹规划生成平滑的末端执行器轨迹，并通过逆运动学求解执行。
+生成笛卡尔路径点并对轨迹求逆解。使用 `--num-waypoints`、`--workspace-scale`、`--duration` 或 `--num-points` 调整示例。传入 `--execute` 会直接执行。
 
-**参数说明：**
-- `--port`: 串口端口（可选）
-- `--gripper_type`: 夹爪类型，默认 `50mm`
-- `--base_link`: 基座链路名称，默认 `base_link`
-- `--end_link`: 末端执行器链路名称，默认 `tool0`
-- `--no-record`: 禁用记录模式
-- `--save-file`: 保存记录的路径点文件路径
-- `--waypoints-file`: 从JSON文件加载路径点
-- `--num-waypoints`: 随机生成的路径点数量，默认 2
-- `--duration`: 轨迹持续时间（秒），默认 1.0
-- `--num-points`: 轨迹点数，默认 10
-- `--method`: IK方法，可选 `dls`、`pinv`、`transpose`，默认 `dls`
-- `--max-iters`: 最大IK迭代次数，默认 100
-- `--pos-tol`: 位置容差（米），默认 1e-2
-- `--ori-tol`: 姿态容差（弧度），默认 1e-2
-- `--num-inits`: 初始猜测数量，默认 5
-- `--init-strategy`: 初始猜测策略，默认 `current`
-- `--speed-deg-s`: 关节运动速度（度/秒），默认 20
-- `--plot`: 禁用轨迹可视化
-
-**功能说明：**
-- 支持手动记录笛卡尔路径点或从文件加载
-- 使用样条曲线生成平滑的笛卡尔轨迹
-- 批量求解逆运动学（确保连续性）
-- 验证路径点是否被准确通过
-- 可视化轨迹和IK结果（可选）
-
-**使用方式：**
-```bash
-# 使用默认参数运行
-python 10_demo_cartesian_traj.py
-
-# 从文件加载路径点
-python 10_demo_cartesian_traj.py --waypoints-file cartesian_waypoints.json
-
-# 增加轨迹点数以提高平滑度
+```sh
 python 10_demo_cartesian_traj.py --num-points 100
 ```
-
----
 
 ### 11. `11_benchmark_read_joints.py`
 **关节读取性能测试**
@@ -390,6 +316,27 @@ python 12_utmostFPS.py --port /dev/ttyUSB0 --baudrate 2000000 --test-timeout 60
 ```
 
 ---
+
+### 13. `13_demo_gravity_compensation.py`
+
+板端重力补偿图形示例，支持固件 `6.1.9` 和 `6.2.0`。`--dry-run` 离线检查配置，`--observe` 连接后只读查看反馈。 [图形演示指南](hls-current-demo-guide.md)
+
+### 14. `14_demo_current_control.py`
+
+六轴电流滑块图形示例，支持固件 `6.1.9` 和 `6.2.0`。确认启动后以六轴零电流目标开始。 [图形演示指南](hls-current-demo-guide.md)
+
+### 16. `16_demo_fault_recovery.py`
+
+要求固件支持 J1 隔离恢复和 v3 反馈。`--status` 只读查看状态。默认发送清除请求，恢复时可能重新使能原先出力的关节，位置模式锁定当前姿态。
+
+```bash
+python 16_demo_fault_recovery.py --status
+python 16_demo_fault_recovery.py
+```
+
+### 17. `17_hls_zero_calibration.py`
+
+默认只读查询。`--calibrate` 进入力控舵机永久调零确认，写入前确认承托及机械零姿态。 [调零指南](hls-zero-calibration.md)
 
 ## ⚙️ 常见参数调整场景
 

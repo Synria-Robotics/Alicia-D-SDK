@@ -1,3 +1,5 @@
+## @file
+## @brief 串口连接、身份验证及增量帧接收。
 # Copyright (c) 2025 Synria Robotics Co., Ltd.
 # Licensed under the MIT License.
 #
@@ -61,39 +63,30 @@ class SerialComm:
         self.disconnect()
 
     def connect(self) -> bool:
-        """Connect to serial port device"""
+        """Connect to a verified D-series device.
+
+        :return: True when the selected port and device identity are verified.
+        Reconnects require the same port and serial number.
+        """
+        from .connection_discovery import open_d_series, ConnectionDiscoveryError
+        if self.is_connected():
+            return True
         try:
-            port = self.find_serial_port()
-            if not port:
-                logger.warning("No available serial port found")
-                return False
-
-            has_permission, error_msg = self._check_serial_permissions(port)
-            if not has_permission:
-                logger.error(error_msg)
-                return False
-
-            logger.info(f"Connecting to port: {port}")
-
-            if self.serial_port and self.serial_port.is_open:
-                self.serial_port.close()
-
-            port = self._prefer_cu_port(port)
-
-            if 'cu.usbserial' in port:
-                logger.info(f"Current baudrate is {self.baudrate}, if communication is abnormal, try 1000000/1000000/921600")
-
-            self.serial_port = serial.Serial(
-                port=port, baudrate=self.baudrate, timeout=self.timeout,
-                write_timeout=self.timeout, xonxoff=False, rtscts=False, dsrdtr=False
-            )
-            self._initialize_serial_port()
-
-            if self.serial_port.is_open:
-                return True
-            return False
-        except Exception as e:
-            logger.error(f"Serial port connection exception: {str(e)}")
+            result = open_d_series(
+                getattr(self, '_selected_port', None) or self.port_name,
+                baudrate=self.baudrate, timeout=self.timeout,
+                required_firmware=getattr(self, 'required_firmware', None),
+                serial_number=getattr(self, 'expected_serial_number', None),
+                debug=self.debug_mode,
+                identity_validator=getattr(self, 'identity_validator', None))
+            self.serial_port = result.serial_port
+            self._selected_port = result.port
+            self.expected_serial_number = result.identity['serial_number']
+            self.version_info = result.identity
+            self._rx_buffer.clear()
+            return True
+        except ConnectionDiscoveryError as error:
+            self.last_connection_error = error
             return False
 
     def disconnect(self):
@@ -107,69 +100,27 @@ class SerialComm:
         return self.serial_port is not None and self.serial_port.is_open
 
     def find_serial_port(self) -> str:
-        """Find available serial port device"""
-        current_time = time.time()
-        should_log = (current_time - self.last_log_time) >= 2.0
+        """Return the explicit port or the first discovered port candidate.
 
-        # Handle user-specified port
+        Device identity is verified by connect().
+        """
+        from .connection_discovery import candidate_ports, normalize_port
         if self.port_name:
-            device_name = self._normalize_device_name(self.port_name, should_log)
-            if self._is_device_accessible(device_name):
-                logger.info(f"Using specified port: {device_name}")
-                return device_name
-            logger.warning(f"Specified port {device_name} is not available, will search for other devices")
-
-        # Get serial port list
-        try:
-            ports = list(serial.tools.list_ports.comports())
-        except Exception as e:
-            if should_log:
-                logger.error(f"Exception when listing ports: {str(e)}")
-                self.last_log_time = current_time
-            return ""
-
-        if not ports:
-            return ""
-
-        if should_log:
-            self.last_log_time = current_time
-
-        # Find device by priority
-        for key in self.PLATFORM_PRIORITIES.get(platform.system(), self.PLATFORM_PRIORITIES["Windows"]):
-            for p in ports:
-                if key in p.device:
-                    device_name = self._normalize_device_name(p.device, should_log)
-                    if self._is_device_accessible(device_name):
-                        return device_name
-
-        # macOS: try to map tty.* to cu.*
-        if platform.system() == "Darwin":
-            for p in ports:
-                if p.device.startswith('/dev/tty.'):
-                    cu_candidate = p.device.replace('/dev/tty.', '/dev/cu.')
-                    if os.path.exists(cu_candidate) and os.access(cu_candidate, os.R_OK | os.W_OK):
-                        if should_log:
-                            logger.info(f"Map {p.device} to {cu_candidate}")
-                        return cu_candidate
-
-        if should_log:
-            logger.warning("No available serial port device found (supports ttyUSB/ttyACM/ttyCH343USB/cu.usbserial/cu.usbmodem/COM)")
-        return ""
+            return normalize_port(self.port_name)
+        ports = candidate_ports()
+        return ports[0] if ports else ''
 
     def send_data(self, data: List[int]) -> bool:
-        """
-        Send data to serial port
+        """Send data under the serial lock.
 
-        :param data: Byte data list to send
-        :return: Whether send is successful
+        :param data: Data to send.
+        :return: True if the data was sent. A disconnect does not replay the command.
         """
         with self._lock:
             try:
                 if not self.serial_port or not self.serial_port.is_open:
-                    logger.warning("Serial port not open, trying to reconnect")
-                    if not self.connect():
-                        logger.error("Cannot connect to serial port")
-                        return False
+                    logger.warning("串口未连接；请显式重新连接，不自动扫描或重放控制指令")
+                    return False
 
                 # Convert to byte array
                 data_bytes = bytes(data)
@@ -196,11 +147,22 @@ class SerialComm:
                 logger.error(f"Exception sending data: {str(e)}")
                 return False
 
-    def read_frame(self) -> Optional[List[int]]:
-        """
-        Read one frame of data (non-blocking, returns None if no complete frame)
+    def discard_input(self):
+        """@brief 清除已积压的系统输入和帧解析缓存，不发送命令或切换握手线。
+        @return 无返回值；结果通过记录、事件或异常传递。
 
-        :return: Complete data frame, returns None if not available
+        调用方须先停止后台读取器并独占事务。不会取消设备中已经接受的动作，
+        也不能为缺少查询nonce的旧协议提供迟到响应的完整关联保证。
+        """
+        with self._lock:
+            if self.serial_port and self.serial_port.is_open:
+                self.serial_port.reset_input_buffer()
+            self._rx_buffer.clear()
+
+    def read_frame(self) -> Optional[List[int]]:
+        """Read one validated frame from the serial receive buffer.
+
+        :return: A complete frame, or None if more bytes are needed.
         """
         try:
             # Check serial port status before any operation
@@ -274,7 +236,8 @@ class SerialComm:
                     return list(candidate)
                 else:
                     # Checksum failed
-                    logger.warning(f"CRC Error. Raw: {' '.join(f'{b:02X}' for b in candidate)}")
+                    if self.debug_mode:
+                        logger.debug(f"CRC Error. Raw: {' '.join(f'{b:02X}' for b in candidate)}")
                     self._rx_buffer.pop(0)
 
             return None
@@ -339,8 +302,8 @@ class SerialComm:
         self.serial_port.setRTS(False)
 
     def _normalize_device_name(self, device_name: str, should_log: bool = False) -> str:
-        """Normalize device name for Windows COM port and Linux path"""
         # Windows: add prefix for COM ports > 9
+        """Normalize device name for Windows COM port and Linux path"""
         if platform.system() == "Windows" and device_name.startswith("COM"):
             try:
                 port_num = int(device_name[3:])

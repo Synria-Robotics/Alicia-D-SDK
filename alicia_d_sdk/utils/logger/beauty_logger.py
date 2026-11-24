@@ -1,3 +1,5 @@
+## @file
+## @brief 统一SDK日志格式及错误抛出控制。
 # Copyright (c) 2025 Synria Robotics Co., Ltd.
 # Licensed under the MIT License.
 #
@@ -99,7 +101,7 @@ class BeautyLogger:
     def debug(self, content, local_verbose=True):
         """
         打印调试消息
-        
+
         :param content: 调试消息内容
         :param local_verbose: 是否在控制台打印
         """
@@ -107,22 +109,28 @@ class BeautyLogger:
             beauty_print(content, type="debug")
         self._write_log(content, type="debug")
 
-    def error(self, content, local_verbose=True):
-        """
-        打印错误消息
-        
+    def error(self, content, local_verbose=True, *, raise_exception=True):
+        """@brief 打印错误消息
+        @param content 要输出的错误内容。
+        @param local_verbose 本次日志详细程度覆盖选项。
+        @param raise_exception 是否在输出错误后抛出异常。
+        @return 无返回值；结果通过记录、事件或异常传递。
+        @exception Exception 当前接口的输入、状态或执行条件不满足时抛出；不据异常自动重放控制。
+
         :param content: 错误消息内容
         :param local_verbose: 是否在控制台打印
+        :param raise_exception: 默认保留旧异常行为；入口已有异常处理时可仅记录。
         """
         if self._should_print(LogLevel.ERROR) and local_verbose:
             beauty_print(content, type="error")
         self._write_log(content, type="error")
-        raise Exception(content)
+        if raise_exception:
+            raise Exception(content)
 
     def success(self, content, local_verbose=True):
         """
         打印成功消息
-        
+
         :param content: 成功消息内容
         :param local_verbose: 是否在控制台打印
         """

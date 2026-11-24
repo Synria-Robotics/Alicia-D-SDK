@@ -1,0 +1,2 @@
+# 冻结模型/网格摘要按原始字节计算，Windows和Ubuntu检出时均不转换换行。
+/alicia_d_sdk/calibration/gravity/resources/** -text

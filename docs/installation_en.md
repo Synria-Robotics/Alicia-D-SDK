@@ -6,51 +6,36 @@ This guide will walk you through the installation and runtime environment config
 
 ## Environment Requirements
 
-- Python 3.6 or higher (Python 3.8 recommended)
+- Python 3.11 on x86-64 Windows or Ubuntu 22.04 and later
 - Computer with serial port support (USB to serial chip is integrated in the robot arm)
 
 ---
 
 ## Installation Steps
 
-### Method 1: Install from PyPI (Recommended)
+### Method 1: Install from Source with Conda (Recommended)
 
-```bash
-pip install alicia_d_sdk
-```
-
-This will automatically install all dependencies, including `synria-robocore`.
-
-Starting from `synria-robocore v2.5.0`, Alicia-D SDK uses RoboCore's `cpp` backend by default.
-To make the default path work out of the box, ensure the local machine has the required native build prerequisites:
-- macOS: Install Xcode Command Line Tools: `xcode-select --install`
-- macOS: Install Eigen3: `brew install eigen`
-- Linux: Install a C++ compiler and Eigen3 (for example `build-essential` and `libeigen3-dev`)
-
-If the C++ extensions are not built successfully, you can still explicitly pass `backend='numpy'` or `backend='torch'` as a fallback.
-
-### Method 2: Install from Source (Development Mode)
-
-If you need to modify the source code or contribute to development, you can clone from GitHub and install:
+Clone the `v6.1.9_Edev` branch, or download and extract its source from GitHub. Run these commands from the source directory after installing Conda or Miniforge.
 
 ```bash
 # 1. Clone the project
-git clone https://github.com/Synria-Robotics/Alicia-D-SDK.git -b v6.1.0
+git clone --branch v6.1.9_Edev https://github.com/Synria-Robotics/Alicia-D-SDK.git
 cd Alicia-D-SDK
 
-# 2. Create Python environment (Conda recommended)
-conda create -n alicia python=3.8
-conda activate alicia
-
-# 3. Install dependencies and SDK (development mode)
-pip install -e .
+# 2. Create and activate the Python 3.11 environment
+conda env create -f environment.yml
+conda activate Adsdk_ur
 ```
 
-To force-upgrade the local RoboCore installation to the version declared by the SDK, run:
+### Method 2: Install from Source in an Existing Environment
+
+With the required dependencies already available in a Python 3.11 environment, run the following from the source directory.
 
 ```bash
-pip install --upgrade --force-reinstall "synria-robocore @ git+https://github.com/Synria-Robotics/RoboCore.git@v2.5.0"
+python -m pip install -e .
 ```
+
+PyPI currently provides an earlier SDK release. Use this branch's source to get `6.1.9rc1`.
 
 ---
 
@@ -61,23 +46,11 @@ pip install --upgrade --force-reinstall "synria-robocore @ git+https://github.co
 ```python
 from alicia_d_sdk import create_robot
 
-# Create robot instance (auto-search for serial port)
 robot = create_robot()
-
-# Connect to robot arm
-if robot.connect():
-    print("Connection successful!")
-    
-    # Print current state
-    robot.print_state()
-    
-    # Move to initial position
-    robot.set_home()
-    
-    # Disconnect
+try:
+    print(robot.get_robot_state("version"))
+finally:
     robot.disconnect()
-else:
-    print("Connection failed, please check serial port")
 ```
 
 ### Manually Specify Serial Port
@@ -106,11 +79,17 @@ robot = create_robot(port="COM3")
 
 ## Example Verification
 
+Confirm that the SDK prints `6.1.9rc1` and a module path inside your source checkout.
+
+```bash
+python -c "import alicia_d_sdk; print(alicia_d_sdk.__version__); print(alicia_d_sdk.__file__)"
+```
+
 Execute the following commands to test connection and read status:
 ```bash
 cd examples
-python3 00_demo_read_version.py   # Read firmware version
-python3 03_demo_read_state.py     # Read robot arm state
+python 00_demo_read_version.py   # Read firmware version
+python 03_demo_read_state.py     # Read robot arm state
 ```
 
 If connection is successful, the terminal will output firmware version, current joint angles, end-effector pose, and gripper state.
@@ -128,17 +107,7 @@ If connection is successful, the terminal will output firmware version, current 
   ```
 - Run `00_demo_read_version.py` to detect firmware version
 
-### Baud Rate Issues
-- New firmware (6.x.x): Default baud rate 1000000
-- Old firmware (<6.x.x): May need to use baud rate 921600
-
-Manually specify baud rate:
-```python
-robot = create_robot(port="/dev/ttyACM0")
-```
-
 ### Permission Error (Permission denied)
-- Try running with sudo or check user serial port permissions
 - Linux: Ensure user is in dialout group
 - Check if serial port is occupied by another program
 
@@ -150,7 +119,7 @@ robot = create_robot(port="/dev/ttyACM0")
 
 ## 📦 Dependency Package Description
 
-Main dependencies (automatically installed with `pip install alicia_d_sdk`):
+Main dependencies installed from the source configuration:
 - `pyserial`: Serial communication
 - `numpy`: Numerical computation
 - `scipy`: Scientific computing
@@ -159,9 +128,8 @@ Main dependencies (automatically installed with `pip install alicia_d_sdk`):
 - `synria-robocore`: Kinematics and trajectory planning library
 - `synriard`: Robot description files
 
-Note: `synria-robocore v2.5.0` supports `cpp`, `numpy`, and `torch` backends, and Alicia-D SDK now defaults to `cpp`.
+Note: the pinned `synria-robocore 2.5.0rc4` supports `cpp`, `numpy`, and `torch` backends, and Alicia-D SDK now defaults to `cpp`.
 
 ---
 
 After successful installation, you can control the robot arm to perform various actions through the `SynriaRobotAPI` interface.
-

@@ -23,6 +23,8 @@ def main(args):
     """
     # Initialize robot instance
     robot = alicia_d_sdk.create_robot(port=args.port)
+    if not robot.is_connected():
+        raise SystemExit(1)
 
 
     try:

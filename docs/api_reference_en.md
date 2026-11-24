@@ -200,10 +200,36 @@ robot = create_robot()
   **Returns:** True if successful, False otherwise
 
 - `zero_calibration()`  
-  Execute zero calibration process: disable torque → manual drag → re-enable torque → record zero point
+  Deprecated zero-calibration entry point. Torque remains disabled afterward. `True` confirms completion on HLS firmware. The legacy protocol may return `False` when the result cannot be confirmed. Check the device state before taking further action.
+
+- `hls_zero_calibration_status(timeout=1.0)` / `hls_zero_calibrate(timeout=30.0)`
+  Query zero-calibration status or run permanent HLS zero calibration. Before writing, select POSITION, disable torque, and support the arm at the URDF zero pose. See the [calibration guide (Chinese)](hls-zero-calibration.md).
 
 
 ---
+
+---
+
+## HLS Current Control: `alicia_d_sdk.hardware.ServoDriver`
+
+These methods belong to the hardware driver, available through `robot.servo_driver`, and require firmware supporting the listed HLS protocols.
+
+| Method | Behavior and units |
+| --- | --- |
+| `set_control_mode(mode, timeout=3.0)` | Whole-arm `"position"` or `"current"` physical mode; does not automatically enable torque |
+| `set_joint_currents(currents_ampere, valid_mask=63, timeout=3.0)` | Six DIRECT targets in A; updates selected axes only; each value must fit −13.305 to 13.305 A (HLS magnitude 2047 raw) |
+| `stop_current_output(timeout=3.0)` | Ramp DIRECT, GRAVITY, TELEOP or HOLD output to zero while retaining physical mode; does not disable torque |
+| `select_gravity_profile(profile_id, timeout=3.0)` | Select a firmware-provided model in POSITION with torque disabled. Firmware 6.2.0 selects profile 3 parameters by product and mounting configuration |
+| `select_teleop_source(timeout=3.0)` | Explicitly select TELEOP in CURRENT; does not enable torque |
+| `get_force_status(timeout=1.0)` | 06/20 mode, capabilities and last application outcome |
+| `get_current_feedback(timeout=1.0, *, version=2)` | Six-axis current in A, position counts and sample validity. Firmware with v3 support also reports fault isolation state |
+| `clear_fault_isolation(timeout=3.0)` | Request J1 recovery and report the firmware result and confirmation status |
+| `set_current_hold(positions_rad, velocities_rad_s, kp_ampere_per_rad, kd_ampere_second_per_rad, feedforward_ampere, valid_mask=63, gravity=True, timeout=3.0)` | 06/22 A5/v2 current-domain PD; six positions in rad, velocities in rad/s, Kp in A/rad, Kd in A·s/rad and feedforward in A |
+| `get_current_hold_status(timeout=1.0)` | Per-axis HOLD readiness and diagnostics; no HOLD axes have completed physical acceptance |
+
+New mutation transactions wait for a matching request ID and terminal phase, returning a dictionary even on firmware failure. Only `completed=True` (result=0 and phase=0) confirms completion. Send failure or timeout returns `None`; this does not cancel an accepted device request or confirm zero output. Invalid arguments or frames raise `ValueError`; transport exceptions such as input-discard failure may propagate. The compatibility methods `set_gravity_compensation(enabled, timeout=1.0)` and `get_gravity_compensation_status(timeout=1.0)` retain 06/21 and may return PENDING; poll to confirm the outcome. Their raw current fields are not measurements.
+
+Physical mode, current source and torque enable are independent. A successful `acquire_info("torque_on"/"torque_off")` send is not per-servo torque-register readback. Check each measured value's `valid` and `sample_age_ms`; current has not been calibrated to joint torque or external force. Input cleanup removes responses buffered before sending; the existing protocol cannot strictly associate responses arriving late after cleanup. Sample age excludes host transport backlog.
 
 ---
 
@@ -223,3 +249,6 @@ Note: the SDK defaults to the `cpp` backend, while `numpy` and `torch` remain av
 
 For more details, please refer to the source code documentation or check the log files in the `logs/` directory.
 
+### HLS feedback and recovery
+
+`SynriaRobotAPI` exposes `get_current_feedback(timeout=1.0, *, version=2)`, `clear_fault_isolation(timeout=3.0)`, `set_gravity_compensation(enabled, timeout=1.0)`, and `get_gravity_compensation_status(timeout=1.0)`. These methods call the driver and retain its preconditions and return values. For serial transactions without background polling, open the verified connection with `ServoDriver.connect(start_reader=False)` and close it with `disconnect()`.

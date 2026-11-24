@@ -119,6 +119,8 @@ def main(args):
         backend=args.backend,
         device=args.device
     )
+    if not robot.is_connected():
+        raise SystemExit(1)
     robot_model = robot.robot_model
 
     try:
