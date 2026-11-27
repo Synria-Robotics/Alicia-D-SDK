@@ -50,6 +50,8 @@ class DataParser:
 
         # Store latest joint state
         self._joint_states = JointState([0.0]*6, 0.0, 0.0, "idle")
+        self._joint_frames_received = 0
+        self._last_joint_received_monotonic_s = None
 
         self._firmware_version: Optional[str] = None
         # Full version information dict: serial, hardware, firmware
@@ -151,6 +153,16 @@ class DataParser:
                 return None
             return copy.deepcopy(self._joint_states)
 
+    def get_joint_update_stats(self) -> Dict:
+        """@brief 只读取得成功发布的关节帧计数和主机单调时间。
+        @return frames_received累计计数及last_received_monotonic_s；未接收时为0和None。
+        """
+        with self._lock:
+            return {
+                "frames_received": self._joint_frames_received,
+                "last_received_monotonic_s": self._last_joint_received_monotonic_s,
+            }
+
     def get_info(self, info_type: str):
         """
         Unified getter for parsed information, for cooperation with high-level APIs.
@@ -215,6 +227,12 @@ class DataParser:
                             angles: Optional[List[float]] = None,
                             gripper: Optional[float] = None,
                             run_status_text: Optional[str] = None):
+        """@brief 原子发布06/00关节状态并记录一次有效更新。
+        @param angles 六轴弧度值；为空时保留原值。
+        @param gripper 夹爪值；为空时保留原值。
+        @param run_status_text 运行状态文本；为空时保留原值。
+        @return 无返回值；原JointState字段保持不变。
+        """
         with self._lock:
             prev = self._joint_states
             self._joint_states = JointState(
@@ -223,6 +241,8 @@ class DataParser:
                 timestamp=time.time(),
                 run_status_text=run_status_text if run_status_text is not None else prev.run_status_text
             )
+            self._joint_frames_received += 1
+            self._last_joint_received_monotonic_s = time.monotonic()
 
     def _parse_joint_data(self, frame: List[int]) -> Dict:
         """

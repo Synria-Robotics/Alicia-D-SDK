@@ -351,6 +351,19 @@ robot = create_robot()
 
 可选trace(direction, frame)回调记录原始帧。发送后回调失败时，SDK仍处理终态或超时并恢复读取器，再抛出current_transaction.TraceRecordingError；异常附command_sent、outgoing和transaction_result，不可据此重发目标。
 
+#### 反馈更新统计：
+
+- `get_joint_update_stats() -> Dict`
+
+  只读取得本地解析统计，不发送查询或改变设备状态。返回字典包含：
+
+  - `frames_received`：成功解析的06/00关节帧累计数，角度相同也递增。
+  - `last_received_monotonic_s`：最后发布关节状态时的主机单调时间；未收到有效关节帧时为None。
+
+  初始为0和None；其他类型帧、无效关节载荷及重复读取缓存不递增。原JointState字段与墙钟时间戳不变。主机解析时间不是设备采样时间，也不能证明传输没有积压。
+
+  `serial_comm.get_processing_stats()`保留三个整数字段：frames_processed为校验通过并由接收器返回的累计帧数，frames_dropped为CRC或帧尾失败的候选数，buffer_size为当前缓存字节数。区间测量使用前后快照差值；坏候选数不等于设备实际丢包数。普通噪声、半帧等待和主动清理输入不计为坏帧。
+
 #### 线程管理：
 - `start_update_thread()`  
   启动后台线程，持续读取和解析传入的数据帧
@@ -370,6 +383,10 @@ robot = create_robot()
 
 - `get_joint_state() -> Optional[JointState]`  
   获取当前关节状态（旧方法，建议使用 `get_info("joint_gripper")`）
+
+- `get_joint_update_stats() -> Dict`
+
+  返回ServoDriver同名入口使用的本地更新统计，不访问串口。
 
 **注意：** 不推荐用户直接使用硬件层。建议通过 `SynriaRobotAPI` 高级接口操作，该接口提供了更简洁、更用户友好的 API。
 

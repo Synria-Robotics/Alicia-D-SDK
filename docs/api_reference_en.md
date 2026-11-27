@@ -344,6 +344,19 @@ Completion confirms target application, not arrival. Unsupported firmware and ti
 
 The optional trace(direction, frame) callback records raw frames. If it fails after sending, the SDK still handles the request terminal result or timeout and restores the reader before raising current_transaction.TraceRecordingError. The exception carries command_sent, outgoing and transaction_result; do not replay a target because recording failed.
 
+#### Feedback Update Statistics:
+
+- `get_joint_update_stats() -> Dict`
+
+  Read local parser statistics without sending a query or changing device state. The result contains:
+
+  - `frames_received`: lifetime count of successfully parsed 06/00 joint frames, including identical angles.
+  - `last_received_monotonic_s`: host monotonic time when the last joint state was published, or None before the first valid joint frame.
+
+  Initial values are 0 and None. Other frame types, invalid joint payloads and repeated cache reads do not increment this count. JointState fields and its wall-clock timestamp are unchanged. Host parse time is not a device sampling timestamp or proof of transport freshness.
+
+  `serial_comm.get_processing_stats()` retains three integer fields: frames_processed counts validated frames returned by the receiver, frames_dropped counts candidates rejected by CRC or frame-tail checks, and buffer_size is the current byte count. These are lifetime counters; use snapshot differences for an interval. Bad candidates are not a measurement of device packet loss. Noise, incomplete-frame waiting and explicit input cleanup do not increment frames_dropped.
+
 #### Thread Management:
 
 - `start_update_thread()`
@@ -369,6 +382,10 @@ Access parsed data through `robot.servo_driver.data_parser`.
 - `get_joint_state()`
 
   Legacy joint-state accessor; prefer get_info("joint_gripper").
+
+- `get_joint_update_stats() -> Dict`
+
+  Return the same local counters exposed by ServoDriver.get_joint_update_stats(); does not access the serial port.
 
 **Note:** Prefer SynriaRobotAPI for ordinary application control.
 

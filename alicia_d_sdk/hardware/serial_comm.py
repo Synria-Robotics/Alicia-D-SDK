@@ -55,6 +55,7 @@ class SerialComm:
         self.last_log_time = 0
         self._last_print_time = 0
         self._lock = lock if lock is not None else threading.Lock()
+        self._stats_lock = threading.RLock()
         self._rx_buffer = bytearray()
         self._frames_processed = 0
         self._frames_dropped = 0
@@ -86,7 +87,8 @@ class SerialComm:
             self._selected_port = result.port
             self.expected_serial_number = result.identity['serial_number']
             self.version_info = result.identity
-            self._rx_buffer.clear()
+            with self._stats_lock:
+                self._rx_buffer.clear()
             return True
         except ConnectionDiscoveryError as error:
             self.last_connection_error = error
@@ -164,99 +166,67 @@ class SerialComm:
         with self._lock:
             if self.serial_port and self.serial_port.is_open:
                 self.serial_port.reset_input_buffer()
-            self._rx_buffer.clear()
+            with self._stats_lock:
+                self._rx_buffer.clear()
 
     def read_frame(self) -> Optional[List[int]]:
-        """Read one validated frame from the serial receive buffer.
-
-        :return: A complete frame, or None if more bytes are needed.
+        """@brief 先取缓存中的完整帧，不足时读取最多80字节后再解析。
+        @return 校验通过的单帧列表；连接关闭或尚不完整时为None。
         """
         try:
-            # Check serial port status before any operation
             if not self.serial_port or not self.serial_port.is_open:
                 return None
 
-            # Check if there is data to read (may raise OSError if port is closed)
-            try:
-                if self.serial_port.in_waiting == 0:
-                    return None
-                available_bytes = self.serial_port.in_waiting
-            except (OSError, AttributeError) as e:
-                # Port was closed between check and read
-                if hasattr(e, 'errno') and e.errno == 9:  # Bad file descriptor
-                    return None
-                raise
+            frame = self._take_buffered_frame()
+            if frame is not None:
+                return frame
 
-            max_read_size = 80
-            read_size = min(available_bytes, max_read_size)
+            available_bytes = self.serial_port.in_waiting
+            if available_bytes <= 0:
+                return None
 
-            # Read data (may raise OSError if port is closed)
-            try:
-                self._rx_buffer += self.serial_port.read(read_size)
-            except (OSError, AttributeError) as e:
-                # Port was closed during read
-                if hasattr(e, 'errno') and e.errno == 9:  # Bad file descriptor
-                    return None
-                raise
-
-            while len(self._rx_buffer) >= 6:
-                if len(self._rx_buffer) > 200:
-                    self._rx_buffer.clear()
-                    continue
-
-                # self._hex_print("self._rx_buffer", self._rx_buffer)
-                # Step 2: Sync to frame header 0xAA
-                if self._rx_buffer[0] != 0xAA:
-                    self._rx_buffer.pop(0)
-                    continue
-
-                if self.debug_mode:
-                    print(f" Buffer size: {len(self._rx_buffer)} bytes, first bytes: {self._rx_buffer[:min(12, len(self._rx_buffer))]}")
-
-                data_len = self._rx_buffer[3]
-
-                frame_length = data_len + DEFAULT_LENGTH
-                if len(self._rx_buffer) < frame_length:
-                    # Wait for more data
-                    break
-
-                # Step 4: Check if buffer contains complete frame
-                if len(self._rx_buffer) < frame_length:
-                    if self.debug_mode:
-                        logger.debug(f" Incomplete frame: need {frame_length}, have {len(self._rx_buffer)}")
-                    break
-
-                candidate = self._rx_buffer[:frame_length]
-
-                # Step 5: Verify frame tail and checksum
-                valid_tail = candidate[-1] == 0xFF
-
-                if not valid_tail:
-                    # Tail mismatch, this 0xAA was not a start or data is corrupted
-                    self._rx_buffer.pop(0)
-                    continue
-
-                if self._serial_data_check(candidate):
-                    self._rx_buffer = self._rx_buffer[frame_length:]
-                    # frames_processed += 1
-                    # self._hex_print("candidate", list(candidate))
-                    return list(candidate)
-                else:
-                    # Checksum failed
-                    logger.warning(f"CRC Error. Raw: {' '.join(f'{b:02X}' for b in candidate)}")
-                    self._rx_buffer.pop(0)
-
-            return None
-
+            incoming = self.serial_port.read(min(available_bytes, 80))
+            with self._stats_lock:
+                self._rx_buffer.extend(incoming)
+            return self._take_buffered_frame()
         except (OSError, AttributeError) as e:
-            # Handle Bad file descriptor error gracefully (port closed)
-            if hasattr(e, 'errno') and e.errno == 9:  # Bad file descriptor
-                # Port was closed, this is expected during shutdown
+            if getattr(e, 'errno', None) == 9:
                 return None
             logger.error(f"Exception reading data: {str(e)}")
             return None
         except Exception as e:
             logger.error(f"Exception reading data: {str(e)}")
+            return None
+
+    def _take_buffered_frame(self) -> Optional[List[int]]:
+        """@brief 在独立统计锁内重同步并取出一帧，不获取调用方串口锁。
+        @return 完整合法帧，或等待更多字节时的None。
+        """
+        with self._stats_lock:
+            while len(self._rx_buffer) >= DEFAULT_LENGTH:
+                if self._rx_buffer[0] != 0xAA:
+                    del self._rx_buffer[0]
+                    continue
+                if self.debug_mode:
+                    print(f" Buffer size: {len(self._rx_buffer)} bytes, first bytes: {self._rx_buffer[:min(12, len(self._rx_buffer))]}")
+                frame_length = self._rx_buffer[3] + DEFAULT_LENGTH
+                if len(self._rx_buffer) < frame_length:
+                    return None
+
+                candidate = self._rx_buffer[:frame_length]
+                if candidate[-1] != 0xFF:
+                    self._frames_dropped += 1
+                    del self._rx_buffer[0]
+                    continue
+                if not self._serial_data_check(candidate):
+                    self._frames_dropped += 1
+                    logger.warning(f"CRC Error. Raw: {' '.join(f'{b:02X}' for b in candidate)}")
+                    del self._rx_buffer[0]
+                    continue
+
+                del self._rx_buffer[:frame_length]
+                self._frames_processed += 1
+                return list(candidate)
             return None
 
     def _serial_data_check(self, frame: bytearray) -> bool:
@@ -280,16 +250,15 @@ class SerialComm:
         return crc & 0xFF
 
     def get_processing_stats(self) -> dict:
+        """@brief 读取本对象累计的合法帧、坏候选及当前缓存字节数。
+        @return 原三个整数字段；frames_dropped不代表设备实际丢包数。
         """
-        Get frame processing statistics
-
-        :return: Contains statistics of processed and dropped frames
-        """
-        return {
-            "frames_processed": self._frames_processed,
-            "frames_dropped": self._frames_dropped,
-            "buffer_size": len(self._rx_buffer)
-        }
+        with self._stats_lock:
+            return {
+                "frames_processed": self._frames_processed,
+                "frames_dropped": self._frames_dropped,
+                "buffer_size": len(self._rx_buffer)
+            }
 
     def _prefer_cu_port(self, port: str) -> str:
         """Convert macOS tty.* to cu.* if available"""

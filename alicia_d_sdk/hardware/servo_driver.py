@@ -222,6 +222,12 @@ class ServoDriver:
             "stop_flag_set": self._stop_thread.is_set()
         }
 
+    def get_joint_update_stats(self) -> Dict:
+        """@brief 只读取得本驱动成功解析的06/00关节帧更新统计。
+        @return frames_received及主机last_received_monotonic_s；不查询硬件或改变出力。
+        """
+        return self.data_parser.get_joint_update_stats()
+
     def _update_loop(self):
         """Main loop of state update thread (supports responsive polling)"""
         while not self._stop_thread.is_set():

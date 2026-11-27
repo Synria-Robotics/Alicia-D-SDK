@@ -343,29 +343,35 @@ python 10_demo_cartesian_traj.py --duration 8 --num-points 100
 ---
 
 ### 11. `11_benchmark_read_joints.py`
+
 **Joint Reading Performance Benchmark**
 
-Tests the API call frequency and actual data update frequency for reading joint angles.
+Measure ordinary API queries and valid joint-frame updates over the same interval.
 
 **Parameters:**
 - `--port`: Serial port (optional)
-- `--gripper_type`: Gripper type, default `50mm`
-- `--duration`: Test duration (seconds), default 5.0
-- `--fast`: Enable fast mode (set update interval to 1ms)
+- `--gripper_type`: Unspecified by default; uses the saved gripper type or 50mm fallback
+- `--duration`: Test duration in seconds, default 5.0; must be finite and positive
+- `--fast`: Set SDK reader sleep to 1 ms; if already 1 ms, no further reduction occurs
 
 **Features:**
-- Tests API read frequency (speed of reading cached data from Python memory)
-- Tests data update frequency (actual rate of new data arriving from robot)
-- Displays serial statistics (frames processed, frames dropped, etc.)
+- API Read Frequency counts completed `get_robot_state("joint")` calls, including the query and response wait; it is not a pure memory-read benchmark.
+- Data Update Frequency uses valid 06/00 frame-count differences. Identical angles count as new frames, and initialization samples are excluded.
+- Reports angle-change count, last joint-frame age in host monotonic time, reader status and serial-statistic differences.
+- Distinguishes no valid frames, only non-joint frames, stopped readers and query errors. Host frame age above 1 second is a diagnostic warning, not a control threshold.
+- Uses one connection and existing read APIs; it does not switch modes, change torque, send motion targets or apply calibration limits.
 
 **Usage:**
 ```bash
 # Basic test (5 seconds)
 python 11_benchmark_read_joints.py
 
-# Fast mode test
+# Set SDK reader sleep explicitly; this does not set the device reporting rate
 python 11_benchmark_read_joints.py --fast --duration 10
 ```
+
+**Interpretation:**
+A stationary arm can have a nonzero update rate and zero angle changes. Rates are host observations affected by query mode, serial transfer and scheduling; no fixed 40 Hz expectation is imposed. Frames Dropped counts rejected frame candidates, not actual device packet loss.
 
 ---
 
