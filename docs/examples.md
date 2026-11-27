@@ -4,27 +4,28 @@
 
 ---
 
+以下命令均在 `examples/` 目录运行，请先执行 `cd examples`。
+
 ## 📁 文件结构
 
 ```
 examples/
-├── 00_demo_read_version.py          # 读取版本号
-├── 01_torque_switch.py               # 扭矩控制
-├── 02_demo_set_new_zero.py  # 设置新零点
-├── 03_demo_read_state.py            # 读取状态
-├── 04_demo_move_gripper.py          # 夹爪控制
-├── 05_demo_move_joint.py            # 关节空间运动
-├── 06_demo_forward_kinematics.py    # 正向运动学
-├── 07_demo_inverse_kinematics.py    # 逆向运动学
-├── 08_demo_drag_teaching.py         # 拖动示教
-├── 09_demo_joint_traj.py            # 关节空间轨迹规划
-├── 10_demo_cartesian_traj.py        # 笛卡尔空间轨迹规划
-├── 11_benchmark_read_joints.py      # 关节读取性能测试
-├── 12_utmostFPS.py                  # 最大帧率测试
-├── 13_demo_gravity_compensation.py
-├── 14_demo_current_control.py
-├── 16_demo_fault_recovery.py
-└── 17_hls_zero_calibration.py
+├── 00_demo_read_version.py              # 读取版本号
+├── 01_torque_switch.py                  # 扭矩控制
+├── 02_demo_set_new_zero.py              # 设置新零点
+├── 03_demo_read_state.py                # 读取状态
+├── 04_demo_move_gripper.py              # 夹爪控制
+├── 05_demo_move_joint.py                # 关节空间运动
+├── 06_demo_forward_kinematics.py        # 正向运动学
+├── 07_demo_inverse_kinematics.py        # 逆向运动学
+├── 08_demo_drag_teaching.py             # 拖动示教
+├── 09_demo_joint_traj.py                # 关节空间轨迹规划
+├── 10_demo_cartesian_traj.py            # 笛卡尔空间轨迹规划
+├── 11_benchmark_read_joints.py          # 关节读取性能测试
+├── 12_utmostFPS.py                      # 最大帧率测试
+├── 13_demo_gravity_compensation.py      # 重力补偿
+├── 14_demo_current_control.py           # 电流控制
+└── 16_demo_fault_recovery.py            # J1故障恢复
 ```
 
 ## 📜 例程列表
@@ -44,7 +45,7 @@ python 00_demo_read_version.py
 ---
 
 ### 1. `01_torque_switch.py`
-切换机械臂所有关节的力矩状态（上电/掉电）。调电后可以自由拖动机械臂。
+切换机械臂所有关节的力矩状态（上电/掉电）。关闭力矩后可以自由拖动机械臂。
 
 **参数说明：**
 - `--port`: 串口端口（可选）
@@ -66,12 +67,29 @@ python 01_torque_switch.py
 ---
 
 ### 2. `02_demo_set_new_zero.py`
-统一标准/力控永久调零。先读控制板版本，新版再读六轴型号；型号混合或未知时拒绝。托稳失能、摆好机械零姿态分两次确认，只写一次，结束不恢复力矩。默认不记录，`--output`才保存；详情见[调零指南](hls-zero-calibration.md)。
 
-```sh
+识别设备后，为标准或力控舵机设置永久零点。
+
+**参数说明：**
+- `--port`: 串口端口，留空自动发现，默认 `未指定`
+- `--debug`: 显示详细诊断
+- `--status`: 只读查询，不发送操作请求
+- `--read-timeout`: 只读查询超时，单位秒，默认 `1.0`
+- `--timeout`: 操作等待上限，单位秒，默认 `30.0`
+- `--output`: 新JSON记录路径，已有文件不覆盖，默认 `未指定`
+
+**功能说明：**
+- 先核对控制板版本和六轴型号，再选择调零路径。
+- 托稳失能、摆好机械零姿态分两次确认，永久写入只尝试一次。
+- 完成、取消和异常退出均不自动恢复力矩。
+
+**使用方式：**
+```bash
 python 02_demo_set_new_zero.py --status
 python 02_demo_set_new_zero.py
 ```
+
+详细步骤见[调零指南](hls-zero-calibration.md)。
 
 ---
 
@@ -122,7 +140,7 @@ python 04_demo_move_gripper.py
 ---
 
 ### 5. `05_demo_move_joint.py`
-使用关节空间运动控制机械臂移动到设定角度。支持度数和弧度输入，自动进行关节角度插值。
+使用关节空间运动控制机械臂移动到设定角度。通过普通位置控制API发送目标，支持度数和弧度输入。
 
 **参数说明：**
 - `--port`: 串口端口（可选）
@@ -133,12 +151,16 @@ python 04_demo_move_gripper.py
 - 使用统一的关节和夹爪目标接口 `set_robot_state()`
 - 支持 `wait_for_completion=True` 等待运动完成
 
+**运行前确认：**
+- 先通过01号或现有API准备好位置模式与力矩，并核对完整路径。
+- 示例只读检查状态，不自动锁定当前位置、切换模式或管理出力。
+- HLS设备需配套普通速度修复固件；无法确认接口能力时不执行。
+- 动作未到位时停止后续目标，并读取逐轴诊断；当前目标和出力不自动更改。
+
 **使用方式：**
 ```bash
 python 05_demo_move_joint.py --speed_deg_s 10
 ```
-
----
 
 ---
 
@@ -213,9 +235,9 @@ python 07_demo_inverse_kinematics.py --execute --num-inits 10
 **参数说明：**
 - `--port`: 串口端口（可选）
 - `--speed_deg_s`: 关节运动速度（度/秒），默认 15，范围 10-80
-- `--mode`: 拖动示教模式，可选 `manual`（手动插值）、`auto`（自动快速）或 `replay_only`（仅回放），默认 `auto`
-- `--sample-hz`: 自动模式采样频率，默认 200.0 Hz
-- `--save-motion`: 动作名称（录制模式：新动作名；回放模式：已有动作名），默认 `my_demo`
+- `--mode`: 拖动示教模式，可选 `manual`（手动插值）、`auto`（自动快速）或 `replay_only`（仅回放）；不传时交互选择
+- `--sample_hz`: 自动模式采样频率，默认 200.0 Hz
+- `--save-motion`: 动作名称（录制模式：新动作名；回放模式：已有动作名）；不传时交互输入
 - `--list-motions`: 列出所有可用的动作并退出
 
 **功能说明：**
@@ -243,19 +265,82 @@ python 08_demo_drag_teaching.py --mode replay_only --save-motion my_demo
 
 ### 9. `09_demo_joint_traj.py`
 
-生成关节路径点并规划轨迹。用 `--planner` 选择 `b_spline`（默认）或 `multi_segment`。默认先预览并确认，传入 `--execute` 会直接执行。
+生成关节路径点，规划轨迹，并在预览和确认后执行。
 
-```sh
-python 09_demo_joint_traj.py --planner multi_segment
+**参数说明：**
+- `--port`: 串口端口，留空自动发现，默认 `未指定`
+- `--gripper_type`: 夹爪型号，默认 `50mm`
+- `--base_link`: 基座链路，默认 `base_link`
+- `--end_link`: 末端链路，默认 `tool0`
+- `--planner`: 规划器：b_spline或multi_segment，默认 `b_spline`
+- `--duration`: 轨迹总时长，单位秒；09号用于B-Spline，默认 `10.0`
+- `--duration-per-segment`: Multi-Segment每段时长，单位秒，默认 `1.0`
+- `--num-points`: 轨迹点数；09号用于B-Spline，默认 `500`
+- `--num-points-per-segment`: Multi-Segment每段点数，默认 `100`
+- `--bspline-degree`: 样条阶数：3或5，默认 `5`
+- `--segment-method`: 分段方法：cubic或quintic，默认 `quintic`
+- `--num-waypoints`: 自动生成的路径点数，默认 `6`
+- `--joint-scale`: 关节采样缩放比例，默认 `0.6`
+- `--use-current-joints`: 将当前关节角作为首个路径点
+- `--seed`: 随机种子，默认 `666`
+- `--execute`: 跳过回车确认，直接执行
+- `--speed-deg-s`: 执行速度，单位度/秒，默认 `100`
+- `--timeout`: 操作等待上限，单位秒，默认 `10.0`
+- `--backend`: 计算后端：cpp、numpy或torch，默认 `cpp`
+- `--device`: 计算设备，默认 `cpu`
+- `--plot`: 关闭绘图；默认开启
+
+**功能说明：**
+- 支持B-Spline和Multi-Segment两种规划器。
+- 显示关节轨迹；`--execute`只跳过回车确认。
+
+**使用方式：**
+```bash
+python 09_demo_joint_traj.py
+python 09_demo_joint_traj.py --planner multi_segment --duration-per-segment 2
 ```
+
+---
 
 ### 10. `10_demo_cartesian_traj.py`
 
-生成笛卡尔路径点并对轨迹求逆解。使用 `--num-waypoints`、`--workspace-scale`、`--duration` 或 `--num-points` 调整示例。传入 `--execute` 会直接执行。
+生成笛卡尔路径点，规划样条轨迹，并沿路径求逆解。
 
-```sh
-python 10_demo_cartesian_traj.py --num-points 100
+**参数说明：**
+- `--port`: 串口端口，留空自动发现，默认 `未指定`
+- `--gripper_type`: 夹爪型号，默认 `50mm`
+- `--base_link`: 基座链路，默认 `base_link`
+- `--end_link`: 末端链路，默认 `tool0`
+- `--num-waypoints`: 自动生成的路径点数，默认 `2`
+- `--workspace-scale`: 工作空间采样缩放比例，默认 `0.6`
+- `--duration`: 轨迹总时长，单位秒；09号用于B-Spline，默认 `5.0`
+- `--num-points`: 轨迹点数；09号用于B-Spline，默认 `500`
+- `--method`: 逆解方法：dls、pinv或transpose，默认 `dls`
+- `--max-iters`: 逆解最大迭代次数，默认 `100`
+- `--pos-tol`: 逆解位置容差，单位米，默认 `0.01`
+- `--ori-tol`: 逆解姿态容差，单位弧度，默认 `0.01`
+- `--init-scale`: 逆解初始猜测缩放比例，默认 `0.6`
+- `--num-inits`: 逆解初始猜测数量，默认 `2`
+- `--init-strategy`: 初始猜测策略：zero、random、sobol、latin、center、uniform或current，默认 `current`
+- `--seed`: 随机种子，默认 `666`
+- `--execute`: 跳过回车确认，直接执行
+- `--speed-deg-s`: 执行速度，单位度/秒，默认 `30`
+- `--timeout`: 操作等待上限，单位秒，默认 `10.0`
+- `--backend`: 计算后端：cpp、numpy或torch，默认 `cpp`
+- `--device`: 计算设备，默认 `cpu`
+- `--plot`: 关闭绘图；默认开启
+
+**功能说明：**
+- 支持调整路径点采样和批量逆解参数。
+- 预览轨迹后确认执行；`--execute`跳过回车确认。
+
+**使用方式：**
+```bash
+python 10_demo_cartesian_traj.py
+python 10_demo_cartesian_traj.py --duration 8 --num-points 100
 ```
+
+---
 
 ### 11. `11_benchmark_read_joints.py`
 **关节读取性能测试**
@@ -319,43 +404,109 @@ python 12_utmostFPS.py --port /dev/ttyUSB0 --baudrate 2000000 --test-timeout 60
 
 ### 13. `13_demo_gravity_compensation.py`
 
-板端重力补偿图形示例，支持固件 `6.1.9` 和 `6.2.0`。`--dry-run` 离线检查配置，`--observe` 连接后只读查看反馈。 [图形演示指南](hls-current-demo-guide.md)
+通过图形界面启停、观察和记录板端重力补偿。
+
+**参数说明：**
+- `--port`: 串口端口，留空自动发现，默认 `未指定`
+- `--debug`: 显示详细诊断
+- `--dry-run`: 仅打印配置，不连接设备或创建窗口
+- `--observe`: 只读观察反馈，关闭不改变设备出力
+- `--preview`: 模拟数据窗口，不连接设备
+- `--interval`: 反馈查询间隔，单位秒，默认 `0.05`
+- `--peak-currents`: 六轴双向峰值，单位A；零峰值轴不调节，默认 `[0.0, 5.8, 3.0, 0.8, 0.8, 0.0]`
+- `--torque-gains`: 六轴显示估算系数，单位N·m/A，未经标定，默认 `[2.0398, 2.0398, 2.0398, 2.0398, 2.0398, 2.0398]`
+- `--profile-id`: 板端重力模型编号，默认 `3`
+- `--get-mount`: 只读查询生效和已保存安装构型后退出
+- `--set-mount`: 确认后保存current或flipped180，重启生效
+- `--output`: 新JSON记录路径，默认在`outputs/gravity/`生成时间戳文件
+- `--csv`: 新CSV记录路径，保存原始电流A；默认与JSON同名，后缀为`.csv`
+
+**功能说明：**
+- 使用固件提供的模型，按设备产品和安装构型选择。
+- 要求固件6.1.9或6.2.0支持相应接口。
+- 停止运行中的控制前，需要确认整臂已托稳。
+
+**使用方式：**
+```bash
+python 13_demo_gravity_compensation.py
+python 13_demo_gravity_compensation.py --observe
+```
+
+详细操作见[电流与重力补偿图形演示](hls-current-demo-guide.md)。
+
+---
 
 ### 14. `14_demo_current_control.py`
 
-六轴电流滑块图形示例，支持固件 `6.1.9` 和 `6.2.0`。确认启动后以六轴零电流目标开始。 [图形演示指南](hls-current-demo-guide.md)
+通过图形界面的六轴滑块设置DIRECT电流目标。
+
+**参数说明：**
+- `--port`: 串口端口，留空自动发现，默认 `未指定`
+- `--debug`: 显示详细诊断
+- `--dry-run`: 仅打印配置，不连接设备或创建窗口
+- `--observe`: 只读观察反馈，关闭不改变设备出力
+- `--preview`: 模拟数据窗口，不连接设备
+- `--interval`: 反馈查询间隔，单位秒，默认 `0.05`
+- `--peak-currents`: 六轴双向峰值，单位A；零峰值轴不调节，默认 `[0.0, 5.8, 3.0, 0.8, 0.8, 0.0]`
+- `--torque-gains`: 六轴显示估算系数，单位N·m/A，未经标定，默认 `[2.0398, 2.0398, 2.0398, 2.0398, 2.0398, 2.0398]`
+- `--output`: 新JSON记录路径，默认在`outputs/current/`生成时间戳文件
+- `--csv`: 新CSV记录路径，保存原始电流A；默认与JSON同名，后缀为`.csv`
+
+**功能说明：**
+- 确认启动后预装六轴零电流目标。
+- 零电流目标不保持位置，也不等于失能。
+- 要求固件6.1.9或6.2.0支持相应接口。
+
+**使用方式：**
+```bash
+python 14_demo_current_control.py
+python 14_demo_current_control.py --dry-run
+```
+
+详细操作见[电流与重力补偿图形演示](hls-current-demo-guide.md)。
+
+---
 
 ### 16. `16_demo_fault_recovery.py`
 
-要求固件支持 J1 隔离恢复和 v3 反馈。`--status` 只读查看状态。默认发送清除请求，恢复时可能重新使能原先出力的关节，位置模式锁定当前姿态。
+请求清除J1故障隔离，或只读查询当前状态。
 
+**参数说明：**
+- `--port`: 串口端口，留空自动发现，默认 `未指定`
+- `--status`: 只读查询，不发送操作请求
+- `--timeout`: 操作等待上限，单位秒，默认 `3.0`
+- `--debug`: 显示详细诊断
+
+**功能说明：**
+- 要求固件支持J1隔离恢复及v3反馈。
+- 默认发送清除请求；`--status`只读查询。
+- 返回当前无故障、清除完成、故障仍存在或恢复失败，并附原因和请求编号。
+- 恢复可能重新使能原先出力的关节；位置模式锁定清除时的当前姿态。
+- 超时后不自动重发清除请求。
+
+**使用方式：**
 ```bash
 python 16_demo_fault_recovery.py --status
 python 16_demo_fault_recovery.py
 ```
 
-### 17. `17_hls_zero_calibration.py`
-
-默认只读查询。`--calibrate` 进入力控舵机永久调零确认，写入前确认承托及机械零姿态。 [调零指南](hls-zero-calibration.md)
+---
 
 ## ⚙️ 常见参数调整场景
 
 ### 运动控制参数调整：
 
-*新固件（6.1.0及以上）*
+- **速度**：05号使用`--speed_deg_s`，09/10号使用`--speed-deg-s`。
+- **轨迹密度**：调整`--num-points`；09号Multi-Segment规划可调整`--num-points-per-segment`。
+- **轨迹时长**：调整`--duration`；09号Multi-Segment规划可调整`--duration-per-segment`。
 
-- **速度过快**：降低 `speed_deg_s`（范围：5-400度/秒）
-- **运动不流畅**：增加 `num_points`（轨迹插值点数）
-- **移动时间过长**：减少 `move_duration`（每个路径点的移动时间）
+### IK求解参数调整：
 
-### IK 求解参数调整：
-- **求解失败**：尝试不同 `method`（`dls`、`pinv`、`transpose`），增加 `multi_start`（建议 5-10）
-- **局部最优**：使用 `use_random_init=True` 或增加 `multi_start`
-- **精度要求高**：降低 `tolerance` 到 1e-5 或更小，增加 `max_iters`
-- **速度要求高**：使用 `method='pinv'` 或 `method='transpose'`
+- **多起点**：在支持的入口中调整`--num-inits`和`--init-strategy`。
+- **精度**：调整`--pos-tol`、`--ori-tol`和`--max-iters`。
+- **方法**：通过`--method`选择dls、pinv或transpose。
 
 ### 拖动示教参数调整：
-- **采样频率**：调整 `--sample-hz`（默认 300.0 Hz），更高频率记录更详细但文件更大
-- **模式选择**：`manual` 模式适合记录关键点，`auto` 模式适合连续轨迹
 
----
+- **采样频率**：08号`--sample_hz`默认200.0 Hz。
+- **模式**：manual记录关键点，auto连续采样，replay_only回放已有动作。

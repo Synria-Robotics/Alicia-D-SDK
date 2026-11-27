@@ -51,6 +51,8 @@ robot = create_robot()
   - `speed_deg_s`: Joint motion speed (degrees per second), can be int/float (same for all joints) or list/array (per-joint speeds), default 10
   - `gripper_speed_deg_s`: Gripper speed (degrees per second), if None, uses default 5500 ticks/s (≈483.4 deg/s), default 483.4
 
+  **Returns:** `None`. This compatibility method does not return an arrival boolean.
+
 - `set_robot_state(target_joints=None, gripper_value=None, joint_format='rad', speed_deg_s=10, gripper_speed_deg_s=483.4, tolerance=0.1, timeout=10.0, wait_for_completion=True)`  
   Unified interface for setting joint and gripper targets, supports simultaneous setting of joint angles and gripper position
   
@@ -64,7 +66,7 @@ robot = create_robot()
   - `timeout`: Maximum wait time (seconds), default 10.0
   - `wait_for_completion`: If True, wait until target reached, default True
   
-  **Returns:** True if successful, False otherwise
+  **Returns:** A boolean. With `wait_for_completion=False`, success means the target was sent. With waiting enabled, the method also applies its existing arrival checks; a timeout returns False. Gripper feedback that remains unavailable retains the existing send-success fallback.
 
 - `set_pose(target_pose, backend=None, method='dls', pos_tol=1e-3, ori_tol=1e-3, max_iters=500, num_initial_guesses=10, initial_guess_strategy='current', initial_guess_scale=1.0, random_seed=None, speed_deg_s=10, gripper_speed_deg_s=483.4, execute=True, force_execute=False)`  
   Move the end-effector to target pose using inverse kinematics
@@ -173,6 +175,14 @@ robot = create_robot()
   - `output_format`: Angle format, 'deg' (degrees) or 'rad' (radians), default 'deg'
   - `fps`: Target frames per second for continuous mode (Hz), default 200.0
 
+- `get_current_feedback(timeout=1.0, *, version=2)`
+
+  Read six-axis measured current in A, position counts and sample validity. With supported firmware, version=3 also returns fault-isolation state. Returns a dictionary or None; check valid and sample_age_ms before using measurements.
+
+- `get_gravity_compensation_status(timeout=1.0)`
+
+  Read gravity-compensation state. A pending result needs a later query; raw current fields are not measured current.
+
 #### Gripper Control:
 - `set_robot_state(gripper_value=...)`  
   Control gripper through unified interface, gripper_value range 0-1000 (0 is fully closed, 1000 is fully open)
@@ -200,36 +210,165 @@ robot = create_robot()
   **Returns:** True if successful, False otherwise
 
 - `zero_calibration()`  
-  Deprecated zero-calibration entry point. Torque remains disabled afterward. `True` confirms completion on HLS firmware. The legacy protocol may return `False` when the result cannot be confirmed. Check the device state before taking further action.
+  Deprecated interactive entry point. Route selection follows servo capabilities. HLS confirms completion; standard protocol returns send success, which does not confirm a permanent write. Neither route automatically re-enables torque or retries the write.
 
 - `hls_zero_calibration_status(timeout=1.0)` / `hls_zero_calibrate(timeout=30.0)`
   Query zero-calibration status or run permanent HLS zero calibration. Before writing, select POSITION, disable torque, and support the arm at the URDF zero pose. See the [calibration guide (Chinese)](hls-zero-calibration.md).
 
 
----
+- `set_gravity_compensation(enabled, timeout=1.0)`
+
+  Request gravity-compensation enable/disable. Returns a status dictionary or None; a pending response does not confirm completion. See the GUI guide for the supported startup and stop sequence.
+
+- `clear_fault_isolation(timeout=3.0)`
+
+  Send a clear request, including when there is no current fault. Returns a dictionary containing `status`, `reason`, `request_id` and `confirmed`.
+
+  - `no_fault`: no current fault.
+  - `cleared`: isolation cleared and recovery confirmed.
+  - `fault_present`: fault remains; isolation is retained.
+  - `recovery_failed`: recovery failed or its outcome is unconfirmed; check `confirmed` and the reason.
+
+  Recovery may restore previously enabled joints and holds the current pose in position mode. Query an unconfirmed outcome without automatically repeating the clear request.
+
 
 ---
 
-## HLS Current Control: `alicia_d_sdk.hardware.ServoDriver`
+## Hardware Interface: `alicia_d_sdk.hardware.ServoDriver`
 
-These methods belong to the hardware driver, available through `robot.servo_driver`, and require firmware supporting the listed HLS protocols.
+Access the driver through `robot.servo_driver` for serial communication, feedback and low-level control.
 
-| Method | Behavior and units |
-| --- | --- |
-| `set_control_mode(mode, timeout=3.0)` | Whole-arm `"position"` or `"current"` physical mode; does not automatically enable torque |
-| `set_joint_currents(currents_ampere, valid_mask=63, timeout=3.0)` | Six DIRECT targets in A; updates selected axes only; each value must fit −13.305 to 13.305 A (HLS magnitude 2047 raw) |
-| `stop_current_output(timeout=3.0)` | Ramp DIRECT, GRAVITY, TELEOP or HOLD output to zero while retaining physical mode; does not disable torque |
-| `select_gravity_profile(profile_id, timeout=3.0)` | Select a firmware-provided model in POSITION with torque disabled. Firmware 6.2.0 selects profile 3 parameters by product and mounting configuration |
-| `select_teleop_source(timeout=3.0)` | Explicitly select TELEOP in CURRENT; does not enable torque |
-| `get_force_status(timeout=1.0)` | 06/20 mode, capabilities and last application outcome |
-| `get_current_feedback(timeout=1.0, *, version=2)` | Six-axis current in A, position counts and sample validity. Firmware with v3 support also reports fault isolation state |
-| `clear_fault_isolation(timeout=3.0)` | Request J1 recovery and report the firmware result and confirmation status |
-| `set_current_hold(positions_rad, velocities_rad_s, kp_ampere_per_rad, kd_ampere_second_per_rad, feedforward_ampere, valid_mask=63, gravity=True, timeout=3.0)` | 06/22 A5/v2 current-domain PD; six positions in rad, velocities in rad/s, Kp in A/rad, Kd in A·s/rad and feedforward in A |
-| `get_current_hold_status(timeout=1.0)` | Per-axis HOLD readiness and diagnostics; no HOLD axes have completed physical acceptance |
+### Main Methods:
 
-New mutation transactions wait for a matching request ID and terminal phase, returning a dictionary even on firmware failure. Only `completed=True` (result=0 and phase=0) confirms completion. Send failure or timeout returns `None`; this does not cancel an accepted device request or confirm zero output. Invalid arguments or frames raise `ValueError`; transport exceptions such as input-discard failure may propagate. The compatibility methods `set_gravity_compensation(enabled, timeout=1.0)` and `get_gravity_compensation_status(timeout=1.0)` retain 06/21 and may return PENDING; poll to confirm the outcome. Their raw current fields are not measurements.
+#### Connection Management:
 
-Physical mode, current source and torque enable are independent. A successful `acquire_info("torque_on"/"torque_off")` send is not per-servo torque-register readback. Check each measured value's `valid` and `sample_age_ms`; current has not been calibrated to joint torque or external force. Input cleanup removes responses buffered before sending; the existing protocol cannot strictly associate responses arriving late after cleanup. Sample age excludes host transport backlog.
+- `connect(*, start_reader=True) -> bool`
+
+  Open the verified connection; start the feedback thread by default. Set start_reader=False only when the caller manages transactions.
+
+- `disconnect()`
+
+  Close the connection and stop the feedback thread.
+
+#### Information Requests:
+
+- `acquire_info(info_type, wait=False, timeout=2.0, retry_interval=0.2) -> bool`
+
+  Send an information request. Supported names include version, joint_gripper, temperature, velocity, self_check and gripper_type. torque_on/torque_off control output; zero_cali writes zero calibration. Send success is not per-servo readback.
+
+#### Control:
+
+- `set_joint_and_gripper(joint_angles=None, gripper_value=None, speed_deg_s=10, gripper_speed_deg_s=None) -> bool`
+
+  Send an ordinary combined target. Joint angles use radians, gripper values use 0..1000, and speed arguments use degrees/second. The result indicates send success.
+
+- `set_single_joint_position(joint_id, position, speed=50) -> bool`
+
+  Send one ordinary 06/04 target and return send success, without extra status queries, mode/torque changes or terminal waiting. This low-level interface uses its existing integer protocol fields; it is separate from the native-speed API.
+
+Ordinary degree/second motion is converted to HLS servo units by firmware supporting the ordinary-speed fix. Existing SDK quantization is retained: a 10 deg/s command sends 100 counts/s, approximately 8.784 deg/s on HLS. This does not change the public units.
+
+#### HLS Control and Feedback:
+
+These driver methods require firmware supporting the corresponding interfaces.
+
+- `set_control_mode(mode, timeout=3.0)`
+
+  Select whole-arm position/current physical mode; does not automatically enable torque.
+
+- `set_joint_currents(currents_ampere, valid_mask=63, timeout=3.0)`
+
+  Set six DIRECT current targets in A, updating selected axes only. Input range is -13.305..13.305 A per axis; firmware may impose lower limits.
+
+- `stop_current_output(timeout=3.0)`
+
+  Ramp DIRECT, GRAVITY, TELEOP or HOLD output to zero while retaining physical mode; does not disable torque.
+
+- `select_gravity_profile(profile_id, timeout=3.0)`
+
+  Select a firmware gravity model in POSITION with torque disabled. Firmware with product-specific models uses profile 3 and the saved mounting configuration; selection alone does not enable compensation.
+
+- `select_teleop_source(timeout=3.0)`
+
+  Explicitly select TELEOP in CURRENT without enabling torque.
+
+- `get_force_status(timeout=1.0)`
+
+  Read modes, capabilities and the last request outcome. Historical result/phase and live fault are separate.
+
+- `get_current_feedback(timeout=1.0, *, version=2)`
+
+  Read measured current, position counts and validity; version=3 requires supporting firmware.
+
+- `clear_fault_isolation(timeout=3.0)`
+
+  Return the same four business states, reasons, request ID and confirmation flag as the high-level method.
+
+- `set_gravity_compensation(enabled, timeout=1.0)`
+
+  Request gravity enable/disable through the 06/21 compatibility interface; poll again on PENDING.
+
+- `get_gravity_compensation_status(timeout=1.0)`
+
+  Read gravity-compensation state; raw current fields are not measurements.
+
+- `get_gravity_model_identity(profile_id=3, timeout=1.0)`
+
+  Read the board-selected model identity and digest without loading or replacing parameters.
+
+- `set_current_hold(positions_rad, velocities_rad_s, kp_ampere_per_rad, kd_ampere_second_per_rad, feedforward_ampere, valid_mask=63, gravity=True, timeout=3.0)`
+
+  Set six-axis current-domain PD: position in rad, velocity in rad/s, Kp in A/rad, Kd in A·s/rad and feedforward in A. Use only confirmed-ready axes; protocol availability is not physical hold acceptance.
+
+- `get_current_hold_status(timeout=1.0)`
+
+  Read per-axis HOLD readiness and status; no HOLD axes have completed physical acceptance.
+
+Mutation transactions return a dictionary even when the firmware refuses a request. Only completed=True (result=0 and phase=0) confirms application, not arrival. Send failure or timeout returns None; this does not cancel an accepted request or confirm zero output. Invalid arguments or frames raise ValueError; transport exceptions may propagate. Fault recovery uses its explicit business result described above.
+
+Mode, current source and torque enable are independent. Validate measured-current valid flags and sample_age_ms; current is not calibrated joint torque or external force. Clearing buffered responses cannot strictly associate a late response, and sample age excludes host transport backlog.
+
+#### HLS Native Position:
+
+- `get_native_position_capabilities(timeout=1.0, *, trace=None)`
+
+  Read native-position support and the ordinary-speed contract without changing output.
+
+- `set_native_joint_positions(positions_raw, speeds_raw, valid_mask=63, timeout=3.0, *, trace=None)`
+
+  Set real position counts 0..4095 (no J1 inversion) and native speeds 0..32767. Zero speed stops; values 1/2 are approximately 4.392/8.784 deg/s on HLS. Unselected axes are unchanged. Does not switch modes, enable torque or change limits.
+
+Completion confirms target application, not arrival. Unsupported firmware and timeout do not trigger fallback or replay. First use and a replacement connection read the latest board request ID before allocating one.
+
+The optional trace(direction, frame) callback records raw frames. If it fails after sending, the SDK still handles the request terminal result or timeout and restores the reader before raising current_transaction.TraceRecordingError. The exception carries command_sent, outgoing and transaction_result; do not replay a target because recording failed.
+
+#### Thread Management:
+
+- `start_update_thread()`
+
+  Start the background feedback reader.
+
+- `stop_update_thread()`
+
+  Stop the background feedback reader.
+
+- `is_update_thread_running() -> bool`
+
+  Return whether the feedback reader is running.
+
+### Data Parser: `alicia_d_sdk.hardware.DataParser`
+
+Access parsed data through `robot.servo_driver.data_parser`.
+
+- `get_info(info_type)`
+
+  Return parsed information for the requested type.
+
+- `get_joint_state()`
+
+  Legacy joint-state accessor; prefer get_info("joint_gripper").
+
+**Note:** Prefer SynriaRobotAPI for ordinary application control.
 
 ---
 
@@ -245,10 +384,15 @@ The SDK integrates the [RoboCore](https://github.com/Synria-Robotics/RoboCore) l
 Note: the SDK defaults to the `cpp` backend, while `numpy` and `torch` remain available as explicit overrides.
 
 
+### Trajectory Planning Functions (from robocore.planning):
+
+- `cubic_polynomial_trajectory(q_start, q_end, duration, num_points)`
+- `quintic_polynomial_trajectory(q_start, q_end, duration, num_points)`
+- `linear_joint_trajectory(q_start, q_end, duration, num_points)`
+- `linear_cartesian_trajectory(robot_model, pose_start, pose_end, duration, ...)`
+- `trapezoidal_velocity_profile(distance, max_vel, max_acc)`
+
+
 ---
 
 For more details, please refer to the source code documentation or check the log files in the `logs/` directory.
-
-### HLS feedback and recovery
-
-`SynriaRobotAPI` exposes `get_current_feedback(timeout=1.0, *, version=2)`, `clear_fault_isolation(timeout=3.0)`, `set_gravity_compensation(enabled, timeout=1.0)`, and `get_gravity_compensation_status(timeout=1.0)`. These methods call the driver and retain its preconditions and return values. For serial transactions without background polling, open the verified connection with `ServoDriver.connect(start_reader=False)` and close it with `disconnect()`.

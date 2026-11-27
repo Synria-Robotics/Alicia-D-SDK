@@ -35,7 +35,7 @@ conda activate Adsdk_ur
 python -m pip install -e .
 ```
 
-PyPI 上的同名包是先前发布的版本。请通过本分支安装 `6.1.9rc1`。
+本分支源码版本为 `6.1.9rc1`，尚未重新打包或发布新wheel。PyPI及现有wheel可能是旧版本，请从本分支源码安装以使用这些修改。
 
 ---
 
@@ -106,8 +106,6 @@ python 03_demo_read_state.py     # 读取机械臂状态
   # 然后重新登录
   ```
 - 运行 `00_demo_read_version.py` 检测固件版本
-
-
 
 ### 权限错误 (Permission denied)
 - Linux 用户请检查串口所属用户组及账户权限。

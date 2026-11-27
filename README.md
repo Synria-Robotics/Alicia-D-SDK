@@ -60,45 +60,44 @@
 ```
 ├── alicia_d_sdk
 │   ├── api
-│   │   └── synria_robot_api.py      # 用户层API
+│   │   └── synria_robot_api.py             # 用户层API
 │   ├── execution
-│   │   └── trajectory_executor.py     # 执行层
+│   │   └── trajectory_executor.py          # 执行层
 │   ├── hardware
-│   │   ├── serial_comm.py           # 串口通信
-│   │   ├── data_parser.py           # 数据解析
-│   │   └── servo_driver.py          # 舵机数据发送
+│   │   ├── serial_comm.py                  # 串口通信
+│   │   ├── data_parser.py                  # 数据解析
+│   │   └── servo_driver.py                 # 舵机数据发送
 │   ├── __init__.py
 │   └── utils
 │       ├── trajectory_utils.py             # 控制计算函数
-│       └── logger/                  # 日志系统
+│       └── logger/                         # 日志系统
 ├── docs
-│   ├── api_reference.md             # API参考
-│   ├── examples.md                  # 例程说明
-│   ├── installation.md              # 安装指南
-│   └── logger_levels.md             # 日志级别
+│   ├── api_reference.md                    # API参考
+│   ├── examples.md                         # 例程说明
+│   ├── installation.md                     # 安装指南
+│   └── logger_levels.md                    # 日志级别
 ├── examples
-│   ├── 00_demo_read_version.py      # 读取固件版本
-│   ├── 01_torque_switch.py          # 扭矩开关
-│   ├── 02_demo_set_new_zero.py      # 设置新零点
-│   ├── 03_demo_read_state.py        # 读取状态
-│   ├── 04_demo_move_gripper.py      # 夹爪控制
-│   ├── 05_demo_move_joint.py        # 关节运动
-│   ├── 06_demo_forward_kinematics.py  # 正向运动学
-│   ├── 07_demo_inverse_kinematics.py  # 逆向运动学
-│   ├── 08_demo_drag_teaching.py     # 拖动示教
-│   ├── 09_demo_joint_traj.py        # 关节空间轨迹规划
-│   ├── 10_demo_cartesian_traj.py    # 笛卡尔空间轨迹规划
-│   ├── 11_benchmark_read_joints.py  # 关节读取性能测试
-│   ├── 12_utmostFPS.py              # 最大帧率测试
-│   ├── 13_demo_gravity_compensation.py  # 重力补偿
-│   ├── 14_demo_current_control.py       # 电流控制
-│   ├── 16_demo_fault_recovery.py        # J1故障恢复
-│   └── 17_hls_zero_calibration.py       # 力控调零
+│   ├── 00_demo_read_version.py             # 读取固件版本
+│   ├── 01_torque_switch.py                 # 扭矩开关
+│   ├── 02_demo_set_new_zero.py             # 设置新零点
+│   ├── 03_demo_read_state.py               # 读取状态
+│   ├── 04_demo_move_gripper.py             # 夹爪控制
+│   ├── 05_demo_move_joint.py               # 关节运动
+│   ├── 06_demo_forward_kinematics.py       # 正向运动学
+│   ├── 07_demo_inverse_kinematics.py       # 逆向运动学
+│   ├── 08_demo_drag_teaching.py            # 拖动示教
+│   ├── 09_demo_joint_traj.py               # 关节空间轨迹规划
+│   ├── 10_demo_cartesian_traj.py           # 笛卡尔空间轨迹规划
+│   ├── 11_benchmark_read_joints.py         # 关节读取性能测试
+│   ├── 12_utmostFPS.py                     # 最大帧率测试
+│   ├── 13_demo_gravity_compensation.py     # 重力补偿
+│   ├── 14_demo_current_control.py          # 电流控制
+│   └── 16_demo_fault_recovery.py           # J1故障恢复
 ```
 
 ## 安装
 
-下载 `v6.1.9_Edev` 分支源码，SDK 版本为 `6.1.9rc1`。在源码根目录运行以下命令，使用 Conda 安装并激活 Python 3.11 环境。
+下载 `v6.1.9_Edev` 分支源码。在源码根目录运行以下命令，使用 Conda 安装并激活 Python 3.11 环境。
 
 ```bash
 conda env create -f environment.yml
@@ -114,15 +113,16 @@ python examples/00_demo_read_version.py    # 读取固件版本
 python examples/03_demo_read_state.py      # 读取状态
 ```
 
-13/14号支持固件 `6.1.9` 和 `6.2.0`。16号要求固件支持 J1 隔离恢复和 v3 反馈，添加 `--status` 可只读查看隔离状态。 [示例说明](docs/examples.md)
-
 ## 文档
+
 
 **中文文档：**
 *   [安装指南](docs/installation.md)
 *   [示例说明](docs/examples.md)
 *   [API 参考](docs/api_reference.md)
 *   [日志级别](docs/logger_levels.md)
+*   [调零指南](docs/hls-zero-calibration.md)
+*   [电流与重力补偿图形演示](docs/hls-current-demo-guide.md)
 
 **English Documentation:**
 *   [Installation Guide](docs/installation_en.md)

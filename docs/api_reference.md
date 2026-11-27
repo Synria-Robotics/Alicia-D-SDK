@@ -51,6 +51,8 @@ robot = create_robot()
   - `speed_deg_s`: 关节运动速度（度/秒），可以是 int/float（所有关节相同）或 list/array（每个关节不同速度），默认 10
   - `gripper_speed_deg_s`: 夹爪运动速度（度/秒），如果为 None，使用默认 5500 ticks/s (≈483.4 deg/s)，默认 483.4
 
+  **返回值：** `None`，不作为到位布尔值使用。
+
 - `set_robot_state(target_joints=None, gripper_value=None, joint_format='rad', speed_deg_s=10, gripper_speed_deg_s=483.4, tolerance=0.1, timeout=10.0, wait_for_completion=True)`  
   统一的关节和夹爪目标设置接口，支持同时设置关节角度和夹爪位置
   
@@ -64,7 +66,7 @@ robot = create_robot()
   - `timeout`: 最大等待时间（秒），默认 10.0
   - `wait_for_completion`: 如果为 True，等待到达目标位置，默认 True
   
-  **返回值：** 成功返回 True，失败返回 False
+  **返回值：** 布尔值。`wait_for_completion=False`时表示发送结果；开启等待时还执行原有到位检查，超时返回False。夹爪反馈始终不可用时，保留按发送成功处理的原有兼容行为。
 
 - `set_pose(target_pose, backend=None, method='dls', pos_tol=1e-3, ori_tol=1e-3, max_iters=500, num_initial_guesses=10, initial_guess_strategy='current', initial_guess_scale=1.0, random_seed=None, speed_deg_s=10, gripper_speed_deg_s=483.4, execute=True, force_execute=False)`  
   使用逆运动学移动末端执行器到目标位姿
@@ -173,6 +175,14 @@ robot = create_robot()
   - `output_format`: 角度格式，'deg'（度）或 'rad'（弧度），默认 'deg'
   - `fps`: 连续模式的目标帧率（Hz），默认 200.0
 
+- `get_current_feedback(timeout=1.0, *, version=2)`
+
+  查询六轴实测电流A、位置计数和有效性；固件支持时，version=3还返回故障隔离状态。返回字典或None，使用测量前检查valid和sample_age_ms。
+
+- `get_gravity_compensation_status(timeout=1.0)`
+
+  只读查询重力补偿状态；PENDING结果需继续查询确认，其中raw电流字段不代表实测电流。
+
 #### 夹爪控制：
 - `set_robot_state(gripper_value=...)`  
   通过统一接口控制夹爪，gripper_value 范围 0-1000（0为完全闭合，1000为完全张开）
@@ -201,13 +211,29 @@ robot = create_robot()
 
 - `zero_calibration()`  
   已弃用的交互式兼容入口；关闭扭矩并人工确认URDF姿态，调零后保持失能。
-  示教臂使用HLS安全事务，True仅表示板端确认完成；操作臂旧协议仅发送一次，
-  无法确认完成时返回False，禁止据此重发。
+  按六轴实际型号选择标准协议或HLS事务，不按产品名称猜测。
+  标准协议返回发送布尔结果，True不代表永久写入已核验；HLS返回板端确认结果。
+  两种路径均只尝试写入一次，不自动恢复力矩或重发。
 
 - `hls_zero_calibration_status(timeout=1.0)` / `hls_zero_calibrate(timeout=30.0)`
   HLS只读状态及永久调零事务，返回包含`completed`、`generation`、`reason`和
   位置有效掩码的字典。必须先显式设置POSITION、关闭扭矩、可靠支撑在URDF零姿态；
-  不自动切模式或使能扭矩。详见[HLS永久调零协议和兼容性说明](hls-zero-calibration.md)。
+  不自动切模式或使能扭矩。详见[HLS永久调零指南](hls-zero-calibration.md)。
+
+- `set_gravity_compensation(enabled, timeout=1.0)`
+
+  请求启停重力补偿，返回状态字典或None；PENDING不表示完成。启停顺序见图形演示指南。
+
+- `clear_fault_isolation(timeout=3.0)`
+
+  发送清除请求，当前无故障时也由固件确认。返回字典包含`status`、`reason`、`request_id`和`confirmed`。
+
+  - `no_fault`：当前无故障。
+  - `cleared`：隔离已清除，恢复已确认。
+  - `fault_present`：故障仍存在，保持隔离。
+  - `recovery_failed`：恢复失败或结果未确认，需结合`confirmed`和原因判断。
+
+  恢复可能重新使能原先出力的关节；位置模式锁定清除时的当前姿态。结果未确认时先只读查询，不自动重发。
 
 
 ---
@@ -219,8 +245,9 @@ robot = create_robot()
 ### 主要方法：
 
 #### 连接管理：
-- `connect() -> bool`  
-  连接机械臂硬件并启动状态更新线程
+- `connect(*, start_reader=True) -> bool`
+
+  连接已核验的设备，默认启动状态更新线程；由调用者自行管理事务时可使用start_reader=False。
 
 - `disconnect()`  
   断开机械臂硬件连接并停止状态更新线程
@@ -238,29 +265,89 @@ robot = create_robot()
   - `"zero_cali"`: 将当前位置设置为零点
 
 #### 控制：
-- `set_joint_and_gripper(joint_angles: Optional[List[float]] = None, gripper_value: Optional[float] = None, speed_deg_s: int = 10) -> bool`  
-  统一方法，可在单个命令中设置关节、夹爪或两者。这是主要的控制方法。
+- `set_joint_and_gripper(joint_angles=None, gripper_value=None, speed_deg_s=10, gripper_speed_deg_s=None) -> bool`
 
-#### HLS 电流控制：
+  发送普通组合目标。关节角使用弧度，夹爪值为0～1000，速度参数使用度/秒；返回值表示发送结果。
 
-以下入口属于`ServoDriver`，通过`robot.servo_driver`访问，需要支持相应版本的HLS固件。
+- `set_single_joint_position(joint_id, position, speed=50) -> bool`
 
-| 方法 | 含义与单位 |
-| --- | --- |
-| `set_control_mode(mode, timeout=3.0)` | 整臂`"position"`/`"current"`物理模式；切换不会自动开启扭矩 |
-| `set_joint_currents(currents_ampere, valid_mask=63, timeout=3.0)` | 六轴DIRECT目标A，仅更新掩码内轴；每项范围−13.305至13.305 A（HLS幅值2047raw） |
-| `stop_current_output(timeout=3.0)` | 平滑停止DIRECT、GRAVITY、TELEOP或HOLD，保留物理模式；不等于失能 |
-| `select_gravity_profile(profile_id, timeout=3.0)` | 在 POSITION 且扭矩关闭时选择固件提供的模型。6.2.0 的 profile 3 按设备产品和安装构型选择参数 |
-| `select_teleop_source(timeout=3.0)` | CURRENT下显式选择TELEOP；不自动使能扭矩 |
-| `get_force_status(timeout=1.0)` | 06/20模式、能力与最近应用请求结果 |
-| `get_current_feedback(timeout=1.0, *, version=2)` | 查询六轴电流（A）、位置计数和有效性。支持 v3 的固件还可返回隔离状态 |
-| `clear_fault_isolation(timeout=3.0)` | 请求恢复 J1 故障隔离，返回固件结果及确认状态 |
-| `set_current_hold(positions_rad, velocities_rad_s, kp_ampere_per_rad, kd_ampere_second_per_rad, feedforward_ampere, valid_mask=63, gravity=True, timeout=3.0)` | 06/22 A5/v2电流域PD；六轴位置rad、速度rad/s、Kp A/rad、Kd A·s/rad、前馈A |
-| `get_current_hold_status(timeout=1.0)` | HOLD逐轴就绪原因和诊断；当前无已验收HOLD轴 |
+  直接发送普通06/04单轴目标并返回发送结果，不附加状态查询、模式/力矩操作或终态等待。此底层入口使用原有整数协议字段，与原生速度API分开。
 
-新写事务等待匹配编号的终态，返回包含失败结果的字典；仅`completed=True`（result=0且phase=0）表示完成。发送失败或超时返回`None`，不表示板端请求已撤销或输出停止。参数或帧非法抛`ValueError`；清理接收缓存失败等传输异常可向调用者传播。兼容入口`set_gravity_compensation(enabled, timeout=1.0)`与`get_gravity_compensation_status(timeout=1.0)`仍用06/21，响应可能PENDING，须继续查询确认；其中raw电流不是测量值。
+普通度/秒运动由支持速度修复的固件换算为HLS舵机单位。SDK沿用原有量化：10度/秒发送100计数/秒，在HLS上约8.784度/秒；公开参数单位保持不变。
 
-物理模式、来源和独立扭矩开关分别控制；`acquire_info("torque_on"/"torque_off")`发送成功不代表六轴扭矩寄存器逐一读回。实测电流使用前检查`valid`和`sample_age_ms`；它尚未标定为关节力矩或外力。发送前清理旧接收缓存不能严格关联清理后到达的迟到帧，采样年龄也不包含主机传输积压。
+#### HLS控制与反馈：
+
+以下驱动接口要求固件支持相应功能。
+
+- `set_control_mode(mode, timeout=3.0)`
+
+  整臂position/current物理模式；切换不自动开启扭矩。
+
+- `set_joint_currents(currents_ampere, valid_mask=63, timeout=3.0)`
+
+  六轴DIRECT目标电流A，只更新掩码内轴。各项允许范围为−13.305～13.305 A，实际输出仍受固件限制。
+
+- `stop_current_output(timeout=3.0)`
+
+  平滑停止DIRECT、GRAVITY、TELEOP或HOLD输出，保留物理模式；不等于关闭力矩。
+
+- `select_gravity_profile(profile_id, timeout=3.0)`
+
+  在POSITION失能时选择固件提供的重力模型。支持产品模型的固件使用profile 3按产品和安装构型选参；模型选择本身不启用补偿。
+
+- `select_teleop_source(timeout=3.0)`
+
+  在CURRENT下显式选择TELEOP来源，不自动使能。
+
+- `get_force_status(timeout=1.0)`
+
+  读取模式、能力和最近请求结果。历史result/phase与当前fault分别判断。
+
+- `get_current_feedback(timeout=1.0, *, version=2)`
+
+  读取六轴实测电流、位置及有效性；version=3需要对应固件支持。
+
+- `clear_fault_isolation(timeout=3.0)`
+
+  与高层同名入口返回相同的四种业务状态及原因、请求编号和确认状态。
+
+- `set_gravity_compensation(enabled, timeout=1.0)`
+
+  请求启停重力补偿，沿用06/21兼容接口；PENDING需继续查询。
+
+- `get_gravity_compensation_status(timeout=1.0)`
+
+  只读查询重力补偿状态；raw电流字段不是测量值。
+
+- `get_gravity_model_identity(profile_id=3, timeout=1.0)`
+
+  查询板端实际选用模型的身份及摘要，不加载或替换参数。
+
+- `set_current_hold(positions_rad, velocities_rad_s, kp_ampere_per_rad, kd_ampere_second_per_rad, feedforward_ampere, valid_mask=63, gravity=True, timeout=3.0)`
+
+  设置六轴电流域PD：位置rad、速度rad/s、Kp A/rad、Kd A·s/rad、前馈A。仅使用已确认就绪的轴，接口可用不代表实机承托已验收。
+
+- `get_current_hold_status(timeout=1.0)`
+
+  查询HOLD逐轴就绪原因和状态，当前无已验收的HOLD轴。
+
+写事务即使被固件拒绝也可能返回字典；只有completed=True（result=0且phase=0）确认目标已应用，不表示机械到位。发送失败或超时返回None，不代表板端请求已撤销或输出归零。参数或帧非法抛ValueError，传输异常可能向调用者传播；故障恢复使用上文列出的业务结果。
+
+物理模式、电流来源与力矩开关分别控制。使用实测电流前检查valid和sample_age_ms；电流尚未标定为关节力矩或外力。清理接收缓存不能严格关联迟到响应，采样年龄也不包含主机传输积压。
+
+#### HLS原生位置：
+
+- `get_native_position_capabilities(timeout=1.0, *, trace=None)`
+
+  只读查询原生位置能力及普通速度契约，不改变出力。
+
+- `set_native_joint_positions(positions_raw, speeds_raw, valid_mask=63, timeout=3.0, *, trace=None)`
+
+  使用真实位置计数0～4095（J1不取反）及原生速度0～32767。速度0为停止，1/2在HLS上约为4.392/8.784度/秒。未选中轴不修改，不切模式、使能或改变限流。
+
+完成只表示目标应用，不表示到位。不支持或超时不自动回退、重发；首次使用及更换连接后，先读取板端最近请求编号再分配新编号。
+
+可选trace(direction, frame)回调记录原始帧。发送后回调失败时，SDK仍处理终态或超时并恢复读取器，再抛出current_transaction.TraceRecordingError；异常附command_sent、outgoing和transaction_result，不可据此重发目标。
 
 #### 线程管理：
 - `start_update_thread()`  
@@ -308,7 +395,3 @@ SDK 集成了 [RoboCore](https://github.com/Synria-Robotics/RoboCore) 库，提�
 ---
 
 如需更多细节，请参考源码文档或查看 `logs/` 下日志文件输出。
-
-### HLS状态与恢复
-
-`SynriaRobotAPI` 提供 `get_current_feedback(timeout=1.0, *, version=2)`、`clear_fault_isolation(timeout=3.0)`、`set_gravity_compensation(enabled, timeout=1.0)` 和 `get_gravity_compensation_status(timeout=1.0)`。这些方法委托底层驱动，沿用其控制前置条件和返回值。仅需通信时可用 `ServoDriver.connect(start_reader=False)` 打开已核验的连接，并通过 `disconnect()` 关闭。

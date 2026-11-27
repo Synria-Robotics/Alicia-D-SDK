@@ -1,5 +1,3 @@
-## @file
-## @brief SDK组件及其明确的业务接口。
 # Copyright (c) 2025 Synria Robotics Co., Ltd.
 # Licensed under the MIT License.
 #
@@ -9,10 +7,22 @@
 # utils/__init__.py
 from alicia_d_sdk.utils.logger import *
 from alicia_d_sdk.utils.fps_utils import precise_sleep
-def __getattr__(name):
-    from importlib import import_module
-    module = import_module("alicia_d_sdk.utils.trajectory_utils")
-    try:
-        return getattr(module, name)
-    except AttributeError:
-        raise AttributeError(name) from None
+from alicia_d_sdk.utils.trajectory_utils import (
+    record_waypoints_manual,
+    load_joint_waypoints_from_file,
+    save_joint_waypoints_to_file,
+    record_joint_waypoints_manual,
+    load_cartesian_waypoints_from_file,
+    save_cartesian_waypoints_to_file,
+    record_cartesian_waypoints_manual,
+    handle_waypoint_recording,
+    load_or_generate_joint_waypoints,
+    load_or_generate_cartesian_waypoints,
+    display_joint_waypoints,
+    display_cartesian_waypoints,
+    display_joint_trajectory_stats,
+    display_cartesian_trajectory_stats,
+    verify_cartesian_waypoints,
+    display_ik_results,
+    plot_trajectory
+)

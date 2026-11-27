@@ -31,33 +31,13 @@ class ZeroCalibrationCancelled(RuntimeError):
 
 
 def classify_zero_device(version, identities=None):
-    """@brief 按板端版本和型号寄存器3/4选择路径，不比较舵机固件版本。
-    @param version 同一已验证连接返回的控制板点分版本。
-    @param identities 现有只读接口的六轴身份列表，缺失时为空。
-    @return 含route、legacy和六轴models的判定，未知路径为unsupported。
-    @exception ValueError 控制板版本不能解析时拒绝操作。
+    """@brief 复用硬件层的版本与六轴型号判定。
+    @param version 控制板点分版本。
+    @param identities 六轴型号记录，旧固件允许缺失。
+    @return 标准、HLS或不支持路径及型号摘要。
     """
-    if not isinstance(version, str) or not re.fullmatch(r'\d+\.\d+\.\d+', version):
-        raise ValueError('固件版本无效，无法判断调零路径')
-    numbers = tuple(map(int, version.split('.')))
-    if numbers == (0, 0, 0):
-        raise ValueError('固件版本无效，无法判断调零路径')
-    if numbers < MODEL_QUERY_VERSION:
-        return dict(route='standard', legacy=True, models=[(None, None)] * 6)
-    models = []
-    rows = identities if isinstance(identities, (tuple, list)) else []
-    for index in range(6):
-        row = rows[index] if index < len(rows) and isinstance(rows[index], dict) else {}
-        values = tuple(row.get(key) for key in ('model_major', 'model_minor'))
-        values = tuple(value if type(value) is int and 0 <= value <= 255 else None
-                       for value in values)
-        # 现有固件未初始化槽位为0/0，未取得身份的槽位为255/255。
-        models.append((None, None) if values in ((0, 0), (255, 255)) else values)
-    route = 'unsupported'
-    if (len(rows) == 6 and all(None not in model for model in models)
-            and len(set(models)) == 1):
-        route = {9: 'standard', 10: 'hls'}.get(models[0][0], 'unsupported')
-    return dict(route=route, legacy=False, models=models)
+    from alicia_d_sdk.hardware.zero_calibration_transaction import classify_device
+    return classify_device(version, identities)
 
 
 def zero_status_summary(status):
@@ -180,7 +160,12 @@ class ZeroCalibrationSession:
         else:
             major, minor = self.device['models'][0]
             kind = '力控' if route == 'hls' else '标准'
-            logger.info(f"六轴型号均为 {major} / {minor}，使用\033[32m{kind}\033[34m调零。")
+            if len(set(self.device['models'])) == 1:
+                logger.info(f"六轴型号均为 {major} / {minor}，使用{kind}调零。")
+            else:
+                for axis, model in enumerate(self.device['models'], 1):
+                    logger.info(f"J{axis}：型号 {model[0]} / {model[1]}")
+                logger.info("六轴主型号均为10，次型号逐轴留档，使用力控调零。")
         if getattr(self.args, 'hls_only', True) and route != 'hls':
             raise RuntimeError('标准舵机请使用02号调零；17号仅保留力控兼容入口')
         if route == 'hls':
@@ -287,6 +272,12 @@ class ZeroCalibrationSession:
             result = self.driver.hls_zero_calibrate(timeout=self.args.timeout)
             self._detail('result', result)
             if not result or not result.get('completed'):
+                if (result and result.get('phase') == 4 and result.get('reason') == 4
+                        and result.get('complete_mask') == 0
+                        and result.get('lock_unconfirmed_mask') == 0):
+                    self.report['preflight_rejected'] = True
+                    self.report['permanent_write_executed'] = False
+                    raise RuntimeError(f'板端型号预检拒绝，尚未进入永久零位写入：{zero_status_summary(result)}')
                 raise RuntimeError(f'调零未确认完成：{zero_status_summary(result)}；勿自动重试')
             self.report['outcome'] = 'completed'
             logger.info('六轴调零完成，写保护已确认；不恢复力矩。')
@@ -306,7 +297,10 @@ class ZeroCalibrationSession:
                 print()  # input中断时先换行，避免断开日志接在确认提示末尾。
             cancelled = isinstance(error, (ZeroCalibrationCancelled, KeyboardInterrupt, EOFError))
             outcome = 'cancelled' if cancelled else 'failed'
-            if self.report['permanent_write_attempted']:
+            if self.report.get('preflight_rejected'):
+                outcome = 'preflight_rejected'
+                logger.warning('调零请求已发送，但板端型号预检拒绝；保持失能，不自动重试。')
+            elif self.report['permanent_write_attempted']:
                 outcome = 'uncertain'
                 logger.warning('调零写入已尝试，结果可能未确认；保持支撑，勿重发，请先只读查询。')
             self.report.update(outcome=outcome, error=f'{type(error).__name__}: {error}',

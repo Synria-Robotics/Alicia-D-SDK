@@ -2,6 +2,7 @@
 ## @brief 永久零位能力校验、一次写入及终态等待。
 """HLS 永久调零事务；只重试只读查询，写入丢包也不自动重发。"""
 
+import re
 import math
 import time
 from . import zero_calibration_protocol as wire
@@ -81,3 +82,35 @@ def _exchange(serial_comm, deadline, calibrate):
             # 旧generation的完成/失败不属于本次写入，绝不报告为本次完成。
         time.sleep(0.002)
     raise ZeroCalibrationTimeout(last_status)
+
+
+def classify_device(version, identities=None):
+    """@brief 按板端版本和型号寄存器3/4选择路径，不比较舵机固件版本。
+    @param version 同一已验证连接返回的控制板点分版本。
+    @param identities 现有只读接口的六轴身份列表，缺失时为空。
+    @return 含route、legacy和六轴models的判定，未知路径为unsupported。
+    @exception ValueError 控制板版本不能解析时拒绝操作。
+    """
+    if not isinstance(version, str) or not re.fullmatch(r'\d+\.\d+\.\d+', version):
+        raise ValueError('固件版本无效，无法判断调零路径')
+    numbers = tuple(map(int, version.split('.')))
+    if numbers == (0, 0, 0):
+        raise ValueError('固件版本无效，无法判断调零路径')
+    if numbers < (6, 1, 9):
+        return dict(route='standard', legacy=True, models=[(None, None)] * 6)
+    models = []
+    rows = identities if isinstance(identities, (tuple, list)) else []
+    for index in range(6):
+        row = rows[index] if index < len(rows) and isinstance(rows[index], dict) else {}
+        values = tuple(row.get(key) for key in ('model_major', 'model_minor'))
+        values = tuple(value if type(value) is int and 0 <= value <= 255 else None
+                       for value in values)
+        # 现有固件未初始化槽位为0/0，未取得身份的槽位为255/255。
+        models.append((None, None) if values in ((0, 0), (255, 255)) else values)
+    route = 'unsupported'
+    if len(rows) == 6 and all(None not in model for model in models):
+        if all(model[0] == 10 for model in models):
+            route = 'hls'
+        elif len(set(models)) == 1 and models[0][0] == 9:
+            route = 'standard'
+    return dict(route=route, legacy=False, models=models)

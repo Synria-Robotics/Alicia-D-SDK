@@ -62,6 +62,16 @@ def candidate_ports():
     return sorted(names, key=port_sort_key, reverse=True)
 
 
+def version_numbers(version):
+    """@brief 将点分固件版本转换为数值段，避免6.1.10小于6.1.9的字符串误判。
+    @param version 三段非负整数版本字符串。
+    @return 三个整数；格式错误时抛出ValueError。
+    """
+    if not isinstance(version, str) or not re.fullmatch(r'\d+\.\d+\.\d+', version):
+        raise ValueError('固件版本必须是三段点分数字')
+    return tuple(map(int, version.split('.')))
+
+
 def _version_text(value):
     digits = str(value)
     if len(digits) == 1:
@@ -174,7 +184,7 @@ def open_d_series(port=None, *, baudrate=1000000, timeout=.02, probe_timeout=1.,
             info = probe_identity(link, probe_timeout)
             if identity_validator is not None:
                 identity_validator(info)
-            if required_firmware and info['version'] < required_firmware:
+            if required_firmware and version_numbers(info['version']) < version_numbers(required_firmware):
                 raise ValueError(f"固件版本不兼容：实际 {info['version']}，要求 {required_firmware}")
             if serial_number and info['serial_number'] != serial_number:
                 raise ValueError(f"设备身份不匹配：实际 {info['serial_number']}，要求 {serial_number}")

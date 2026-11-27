@@ -1,5 +1,3 @@
-## @file
-## @brief SDK组件及其明确的业务接口。
 # Copyright (c) 2025 Synria Robotics Co., Ltd.
 # Licensed under the MIT License.
 #
@@ -23,26 +21,14 @@ RoboCore Integration:
 - robocore.modeling: Provides RobotModel for robot representation
 """
 
-from __future__ import annotations
-from typing import TYPE_CHECKING
-if TYPE_CHECKING:
-    from alicia_d_sdk.api.synria_robot_api import BackendName, SynriaRobotAPI
+from alicia_d_sdk.api import SynriaRobotAPI
+from alicia_d_sdk.hardware import ServoDriver
+from alicia_d_sdk.api.synria_robot_api import BackendName
 
-def __getattr__(name):
-    if name == "ServoDriver":
-        from alicia_d_sdk.hardware.servo_driver import ServoDriver
-        return ServoDriver
-    if name in ("SynriaRobotAPI", "BackendName"):
-        from alicia_d_sdk.api import synria_robot_api
-        return getattr(synria_robot_api, name)
-    if name == "RobotModel":
-        from robocore.modeling import RobotModel
-        return RobotModel
-    if name in ("forward_kinematics", "inverse_kinematics", "jacobian"):
-        from robocore import kinematics
-        return getattr(kinematics, name)
-    raise AttributeError(name)
-
+# Import from RoboCore for kinematics and modeling
+from robocore.modeling import RobotModel
+from robocore.kinematics import forward_kinematics, inverse_kinematics, jacobian
+from synriard import get_model_path
 import json
 from pathlib import Path
 from typing import Optional
@@ -119,11 +105,6 @@ def create_robot(
         - None to auto-select from saved JSON (if available) or default to "50mm"
     :return: SynriaRobotAPI instance
     """
-    from alicia_d_sdk.hardware import ServoDriver
-    from alicia_d_sdk.api import SynriaRobotAPI
-    from robocore.modeling import RobotModel
-    from synriard import get_model_path
-
     servo_driver = ServoDriver(port=port, debug_mode=debug_mode)
 
     effective_gripper_type = gripper_type if gripper_type is not None else _get_gripper_type_from_json()

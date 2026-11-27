@@ -643,27 +643,11 @@ class DataParser:
         :param velocity_raw: Raw velocity value from hardware
         :return: Velocity in degrees per second
         """
-        # Known mapping: 360 deg/s = 4096 ticks/s
-        # Ratio: 360 / 4096 = 0.087890625 deg/(tick/s)
-        DEG_PER_TICK_PER_SEC = 360.0 / 4096.0
-        
-        # Expected hardware range: 50-5000 ticks/s
-        MAX_HARDWARE_VALUE = 5000
-        
-        # Handle abnormal values that exceed the expected limit
-        if velocity_raw > MAX_HARDWARE_VALUE:
-            # Clamp abnormal values to maximum expected value
-            velocity_raw = MAX_HARDWARE_VALUE
-            if self.debug_mode:
-                logger.debug(
-                    f"Velocity raw value exceeds expected limit (5000), "
-                    f"clamped to {MAX_HARDWARE_VALUE} before conversion"
-                )
-        
-        # Convert raw value to degrees per second
-        velocity_deg_s = velocity_raw * DEG_PER_TICK_PER_SEC
-        
-        return velocity_deg_s
+        if type(velocity_raw) is not int or not 0 <= velocity_raw <= 65535:
+            raise ValueError('速度反馈必须为16位有符号幅值编码')
+        magnitude = velocity_raw & 32767
+        counts_per_second = -magnitude if velocity_raw & 32768 else magnitude
+        return counts_per_second * (360.0/4096.0)
 
     def _decimal_to_version_string(self, decimal_value: int) -> str:
         """

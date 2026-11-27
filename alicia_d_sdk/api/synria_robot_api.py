@@ -22,14 +22,7 @@ from alicia_d_sdk.utils import logger
 from alicia_d_sdk.hardware.data_parser import JointState
 from alicia_d_sdk.hardware import ServoDriver
 import robocore as rc
-def get_model_path(*args, **kwargs):
-    """@brief 通过模型资源包解析机械臂模型路径。
-    @param args 入口已解析参数或协议规定的参数载荷，结构由本函数所属接口定义。
-    @param kwargs 透传给被调用模型或业务函数的命名参数。
-    @return 模型资源文件的路径。
-    """
-    from synriard import get_model_path as resolve_model_path
-    return resolve_model_path(*args, **kwargs)
+from synriard import get_model_path
 from robocore.transform import matrix_to_euler, matrix_to_quaternion
 from robocore.utils.backend import to_numpy
 from robocore.kinematics import forward_kinematics
@@ -777,31 +770,45 @@ class SynriaRobotAPI:
     def zero_calibration(self) -> bool:
         """Execute the legacy interactive zero position calibration procedure.
 
-        :return: True if HLS firmware confirms completion. The legacy standard
-                 protocol cannot confirm a permanent write and returns False.
-
-        Support the arm and confirm mechanical zero before writing. Torque
-        remains disabled. Query the device before taking further action.
+        :return: HLS completion or the standard protocol's send result.
+        Standard protocol success does not confirm a permanent write.
+        Support the arm; torque remains disabled on exit.
         """
-        warnings.warn("zero_calibration已弃用；HLS请显式使用hls_zero_calibrate，调零后不再自动使能扭矩",
+        from alicia_d_sdk.hardware.zero_calibration_transaction import classify_device
+        warnings.warn("zero_calibration已弃用；新代码请使用显式调零接口，完成后保持失能",
                       DeprecationWarning, stacklevel=2)
-        robot_type = self._robot_type()
-        if robot_type not in ("leader", "follower"):
-            logger.warning("无法确认机械臂类型，拒绝使用旧调零写入")
+        if self._robot_type() not in ("leader", "follower"):
+            logger.warning("无法确认机械臂类型，未发送调零写入")
+            return False
+        version = self.get_robot_state("version")
+        version = (version or {}).get('firmware_version', (version or {}).get('version', ''))
+        try:
+            route = classify_device(version)
+        except ValueError:
+            logger.warning("固件版本未确认，未发送调零写入")
+            return False
+        if not route['legacy']:
+            state = self.servo_driver.get_force_status(timeout=1.)
+            if not state or state.get('fault') or state.get('phase') == 1:
+                logger.warning("型号或控制状态未确认，未发送调零写入")
+                return False
+            route = classify_device(version, state.get('identity'))
+        if route['route'] == 'unsupported':
+            logger.warning("六轴型号不一致或未知，未发送调零写入")
             return False
         logger.warning("永久调零将修改内部零点；必须可靠支撑并确认URDF零姿态，完成后保持失能")
         logger.info("按Enter确认关闭扭矩，Ctrl+C取消")
         input()
         if not self.torque_control('off'):
-            logger.warning("关闭扭矩失败")
+            logger.warning("关闭扭矩失败，未发送调零写入")
             return False
         logger.info("请人工确认全部关节已可靠支撑在URDF零姿态，按Enter确认永久写入")
         input()
-        if robot_type == "leader":
+        if route['route'] == 'hls':
             return bool(self.hls_zero_calibrate()["completed"])
         sent = self.servo_driver.acquire_info("zero_cali", wait=False)
-        logger.warning(f"旧操作臂调零请求发送结果={sent}，协议无法确认完成；保持失能，勿因返回False重发")
-        return False
+        logger.warning(f"标准调零发送结果={sent}；不表示永久写入已核验，不自动重发或恢复力矩")
+        return bool(sent)
 
     def print_state(self, continuous: bool = False, output_format: str = "deg", fps: float = 200.0):
         """Print current robot state.

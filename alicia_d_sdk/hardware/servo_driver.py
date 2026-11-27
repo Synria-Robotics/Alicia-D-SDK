@@ -373,13 +373,13 @@ class ServoDriver:
     def set_single_joint_position(self, joint_id: int, position: int, speed: int = 50) -> bool:
         """以原始位置模式只移动一个示教臂关节。
 
-        该接口对应 STM32 的 ``0x06/0x04`` 单关节位置控制协议。它不会改写
-        其他五个关节的目标位置；调用前应确保电流控制和重力补偿已经关闭。
+        使用既有06/04直接发送，不改写其他关节目标、不使能或切模式。
+        HLS普通速度由固件换算；原生速度请显式使用set_native_joint_positions。
 
         :param joint_id: 示教臂关节 ID，范围 1~6。
         :param position: 目标位置，范围 0~4095。
-        :param speed: HLS 原始速度值。建议先使用较小数值，例如 50。
-        :return: 帧是否成功发送到串口。
+        :param speed: 普通协议速度字段，HLS为编码计数/秒；不在SDK重编码，STS沿用既有配置。
+        :return: 帧是否成功发送到串口，不表示目标已应用或到位。
         """
         if joint_id < 1 or joint_id > self.joint_count:
             raise ValueError(f"joint_id must be in 1~{self.joint_count}: {joint_id}")
@@ -404,8 +404,32 @@ class ServoDriver:
         frame[-2] = self.serial_comm.calculate_checksum(frame[1:-2])
         return self.serial_comm.send_data(frame)
 
-    def _force_exchange(self, function, outgoing, timeout, expected_id=None):
-        return self._current_transaction.exchange(function, outgoing, timeout, expected_id)
+    def _force_exchange(self, function, outgoing, timeout, expected_id=None, *, trace=None):
+        if trace is None:
+            return self._current_transaction.exchange(function, outgoing, timeout, expected_id)
+        return self._current_transaction.exchange(function, outgoing, timeout, expected_id, trace=trace)
+
+    def get_native_position_capabilities(self, timeout=1.0, *, trace=None):
+        """@brief 只读查询HLS原生位置动作和普通速度单位契约。
+        @param timeout 等待秒数，必须为正数。
+        @param trace 可选真实帧收发回调，接收方向和帧列表。
+        @return 含supported的状态；通信未确认返回None。
+        """
+        from . import native_position
+        return native_position.query_capabilities(self, timeout, trace)
+
+    def set_native_joint_positions(self, positions_raw, speeds_raw, valid_mask=63, timeout=3.0, *, trace=None):
+        """@brief 提交真实计数和HLS原生速度，不切模式或启动力矩。
+        @param positions_raw 六轴真实位置计数，0至4095；J1不取反。
+        @param speeds_raw 六轴HLS原生速度，0至32767。
+        @param valid_mask 有效轴掩码，1至63；未选中轴不修改。
+        @param timeout 等待目标应用终态的秒数，不代表到位时限。
+        @param trace 可选真实收发回调，供采集证据记录。
+        @return 应用终态或None；不支持时保留失败结果，不回退旧位置帧。
+        """
+        from . import native_position
+        args = native_position.arguments(positions_raw, speeds_raw, valid_mask)
+        return native_position.exchange(self, args, timeout, trace)
 
     def set_current_hold(self, positions_rad, velocities_rad_s, kp_ampere_per_rad,
                          kd_ampere_second_per_rad, feedforward_ampere,

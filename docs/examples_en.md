@@ -4,27 +4,28 @@ The `examples/` directory contains multiple demonstration scripts showing how to
 
 ---
 
+All commands below run from the `examples/` directory. Start with `cd examples`.
+
 ## 📁 File Structure
 
 ```
 examples/
-├── 00_demo_read_version.py          # Read version number
-├── 01_torque_switch.py               # Torque control
-├── 02_demo_set_new_zero.py  # Set new zero configuration
-├── 03_demo_read_state.py            # Read state
-├── 04_demo_move_gripper.py          # Gripper control
-├── 05_demo_move_joint.py            # Joint space motion
-├── 06_demo_forward_kinematics.py    # Forward kinematics
-├── 07_demo_inverse_kinematics.py    # Inverse kinematics
-├── 08_demo_drag_teaching.py         # Drag teaching
-├── 09_demo_joint_traj.py            # Joint space trajectory planning
-├── 10_demo_cartesian_traj.py        # Cartesian space trajectory planning
-├── 11_benchmark_read_joints.py      # Joint reading performance benchmark
-├── 12_utmostFPS.py                  # Maximum FPS test
-├── 13_demo_gravity_compensation.py
-├── 14_demo_current_control.py
-├── 16_demo_fault_recovery.py
-└── 17_hls_zero_calibration.py
+├── 00_demo_read_version.py              # Read firmware version
+├── 01_torque_switch.py                  # Torque control
+├── 02_demo_set_new_zero.py              # Set a new zero
+├── 03_demo_read_state.py                # Read state
+├── 04_demo_move_gripper.py              # Gripper control
+├── 05_demo_move_joint.py                # Joint motion
+├── 06_demo_forward_kinematics.py        # Forward kinematics
+├── 07_demo_inverse_kinematics.py        # Inverse kinematics
+├── 08_demo_drag_teaching.py             # Drag teaching
+├── 09_demo_joint_traj.py                # Joint trajectory planning
+├── 10_demo_cartesian_traj.py            # Cartesian trajectory planning
+├── 11_benchmark_read_joints.py          # Joint read benchmark
+├── 12_utmostFPS.py                      # Maximum FPS test
+├── 13_demo_gravity_compensation.py      # Gravity compensation
+├── 14_demo_current_control.py           # Current control
+└── 16_demo_fault_recovery.py            # J1 fault recovery
 ```
 
 ## 📜 Example List
@@ -67,12 +68,30 @@ python 01_torque_switch.py
 
 ### 2. `02_demo_set_new_zero.py`
 
-Use `--status` to check which calibration workflow the arm supports. The interactive command writes permanent servo zeros after you confirm that the arm is supported, torque is disabled, and the arm is at mechanical zero.
+Set the permanent zero for standard or HLS servos after device identification.
 
-```sh
+**Parameters:**
+- `--port`: Serial port; auto-detect when omitted; default `not specified`
+- `--debug`: Show detailed diagnostics
+- `--status`: Read-only status; do not send an operation request
+- `--read-timeout`: Read timeout in seconds; default `1.0`
+- `--timeout`: Operation wait limit in seconds; default `30.0`
+- `--output`: New JSON recording path; existing files are not overwritten; default `not specified`
+
+**Features:**
+- Read board version and six servo identities before selecting the calibration route.
+- Confirm support before disabling torque, then confirm the mechanical zero pose before a single write.
+- Completion, cancellation and errors do not automatically re-enable torque.
+
+**Usage:**
+```bash
 python 02_demo_set_new_zero.py --status
 python 02_demo_set_new_zero.py
 ```
+
+[Calibration guide (Chinese)](hls-zero-calibration.md)
+
+---
 
 ### 3. `03_demo_read_state.py`
 Continuously read and print robot arm joint angles, end-effector pose, and gripper state. Supports single or continuous printing mode.
@@ -121,7 +140,7 @@ python 04_demo_move_gripper.py
 ---
 
 ### 5. `05_demo_move_joint.py`
-Use joint space motion to control robot arm movement to set angles. Supports degree and radian input, automatically performs joint angle interpolation.
+Use joint space motion to control robot arm movement to set angles. Uses the ordinary position-control API with degree or radian input.
 
 **Parameters:**
 - `--port`: Serial port (optional)
@@ -132,12 +151,16 @@ Use joint space motion to control robot arm movement to set angles. Supports deg
 - Uses unified joint and gripper target interface `set_robot_state()`
 - Supports `wait_for_completion=True` to wait for motion completion
 
+**Before running:**
+- Prepare position mode and torque using demo 01 or existing APIs, and check the full path.
+- Preflight is read-only. It does not hold the pose, switch modes or manage torque.
+- HLS devices need the ordinary-speed firmware fix; an unconfirmed capability check stops execution.
+- A failed move stops subsequent targets and reads diagnostics. The current target and torque are not automatically changed.
+
 **Usage:**
 ```bash
 python 05_demo_move_joint.py --port /dev/ttyUSB0 --speed_deg_s 10
 ```
-
----
 
 ---
 
@@ -212,9 +235,9 @@ Drag teaching demonstration: Record a series of trajectory points by manually dr
 **Parameters:**
 - `--port`: Serial port (optional)
 - `--speed_deg_s`: Joint motion speed (degrees/second), default 15, range 10-80
-- `--mode`: Drag teaching mode, optional `manual` (manual interpolation), `auto` (automatic fast), or `replay_only` (replay only), default `auto`
-- `--sample-hz`: Automatic mode sampling frequency, default 200.0 Hz
-- `--save-motion`: Motion name (recording mode: new motion name; replay mode: existing motion name), default `my_demo`
+- `--mode`: Drag teaching mode, optional `manual` (manual interpolation), `auto` (automatic fast), or `replay_only` (replay only); omitted means interactive selection
+- `--sample_hz`: Automatic mode sampling frequency, default 200.0 Hz
+- `--save-motion`: Motion name (recording mode: new motion name; replay mode: existing motion name); omitted means interactive input
 - `--list-motions`: List all available motions and exit
 
 **Features:**
@@ -242,19 +265,82 @@ python 08_demo_drag_teaching.py --mode replay_only --save-motion my_demo
 
 ### 9. `09_demo_joint_traj.py`
 
-Plan a joint trajectory through generated waypoints. Choose `--planner b_spline` (default) or `--planner multi_segment`. Preview and confirm the trajectory before execution. Passing `--execute` starts execution without the interactive confirmation.
+Generate joint waypoints, plan a trajectory and execute after preview and confirmation.
 
-```sh
-python 09_demo_joint_traj.py --planner multi_segment
+**Parameters:**
+- `--port`: Serial port; auto-detect when omitted; default `not specified`
+- `--gripper_type`: Gripper model; default `50mm`
+- `--base_link`: Base link; default `base_link`
+- `--end_link`: End link; default `tool0`
+- `--planner`: Planner: b_spline or multi_segment; default `b_spline`
+- `--duration`: Trajectory duration in seconds; B-Spline in demo 09; default `10.0`
+- `--duration-per-segment`: Multi-Segment duration per segment in seconds; default `1.0`
+- `--num-points`: Trajectory samples; B-Spline in demo 09; default `500`
+- `--num-points-per-segment`: Multi-Segment samples per segment; default `100`
+- `--bspline-degree`: Spline degree: 3 or 5; default `5`
+- `--segment-method`: Segment method: cubic or quintic; default `quintic`
+- `--num-waypoints`: Number of generated waypoints; default `6`
+- `--joint-scale`: Joint sampling scale; default `0.6`
+- `--use-current-joints`: Use current joints as the first waypoint
+- `--seed`: Random seed; default `666`
+- `--execute`: Execute without waiting for the Enter confirmation
+- `--speed-deg-s`: Execution speed in degrees/second; default `100`
+- `--timeout`: Operation wait limit in seconds; default `10.0`
+- `--backend`: Compute backend: cpp, numpy or torch; default `cpp`
+- `--device`: Compute device; default `cpu`
+- `--plot`: Disable plotting; plots are enabled by default
+
+**Features:**
+- Supports B-Spline and Multi-Segment planning.
+- Plots joint trajectories; `--execute` skips only the Enter confirmation.
+
+**Usage:**
+```bash
+python 09_demo_joint_traj.py
+python 09_demo_joint_traj.py --planner multi_segment --duration-per-segment 2
 ```
+
+---
 
 ### 10. `10_demo_cartesian_traj.py`
 
-Generate Cartesian waypoints and solve inverse kinematics along the path. Adjust the example with `--num-waypoints`, `--workspace-scale`, `--duration` or `--num-points`. Passing `--execute` starts execution without the interactive confirmation.
+Generate Cartesian waypoints, plan a spline and solve inverse kinematics along the path.
 
-```sh
-python 10_demo_cartesian_traj.py --num-points 100
+**Parameters:**
+- `--port`: Serial port; auto-detect when omitted; default `not specified`
+- `--gripper_type`: Gripper model; default `50mm`
+- `--base_link`: Base link; default `base_link`
+- `--end_link`: End link; default `tool0`
+- `--num-waypoints`: Number of generated waypoints; default `2`
+- `--workspace-scale`: Workspace sampling scale; default `0.6`
+- `--duration`: Trajectory duration in seconds; B-Spline in demo 09; default `5.0`
+- `--num-points`: Trajectory samples; B-Spline in demo 09; default `500`
+- `--method`: IK method: dls, pinv or transpose; default `dls`
+- `--max-iters`: Maximum IK iterations; default `100`
+- `--pos-tol`: IK position tolerance in metres; default `0.01`
+- `--ori-tol`: IK orientation tolerance in radians; default `0.01`
+- `--init-scale`: IK initial-guess scale; default `0.6`
+- `--num-inits`: Number of IK initial guesses; default `2`
+- `--init-strategy`: Initial-guess strategy: zero, random, sobol, latin, center, uniform or current; default `current`
+- `--seed`: Random seed; default `666`
+- `--execute`: Execute without waiting for the Enter confirmation
+- `--speed-deg-s`: Execution speed in degrees/second; default `30`
+- `--timeout`: Operation wait limit in seconds; default `10.0`
+- `--backend`: Compute backend: cpp, numpy or torch; default `cpp`
+- `--device`: Compute device; default `cpu`
+- `--plot`: Disable plotting; plots are enabled by default
+
+**Features:**
+- Supports configurable waypoint sampling and batch inverse kinematics.
+- Preview the trajectory before confirming execution; `--execute` skips the Enter confirmation.
+
+**Usage:**
+```bash
+python 10_demo_cartesian_traj.py
+python 10_demo_cartesian_traj.py --duration 8 --num-points 100
 ```
+
+---
 
 ### 11. `11_benchmark_read_joints.py`
 **Joint Reading Performance Benchmark**
@@ -318,43 +404,109 @@ python 12_utmostFPS.py --port /dev/ttyUSB0 --baudrate 2000000 --test-timeout 60
 
 ### 13. `13_demo_gravity_compensation.py`
 
-Run board-side gravity compensation on firmware `6.1.9` or `6.2.0`. Use `--dry-run` to inspect the configuration or `--observe` for read-only feedback. [GUI guide (Chinese)](hls-current-demo-guide.md)
+Use the GUI to control and observe board-side gravity compensation.
+
+**Parameters:**
+- `--port`: Serial port; auto-detect when omitted; default `not specified`
+- `--debug`: Show detailed diagnostics
+- `--dry-run`: Print configuration without connecting or opening a window
+- `--observe`: Read-only feedback; closing does not change device output
+- `--preview`: Simulated window without hardware
+- `--interval`: Feedback interval in seconds; default `0.05`
+- `--peak-currents`: Six peak values in A; zero-peak axes cannot be adjusted; default `[0.0, 5.8, 3.0, 0.8, 0.8, 0.0]`
+- `--torque-gains`: Six display-only estimates in N·m/A; uncalibrated; default `[2.0398, 2.0398, 2.0398, 2.0398, 2.0398, 2.0398]`
+- `--profile-id`: Board gravity profile; default `3`
+- `--get-mount`: Read active and saved mounting configuration, then exit
+- `--set-mount`: Save current or flipped180 after confirmation; takes effect after restart
+- `--output`: New JSON recording path; defaults to a timestamped file under `outputs/gravity/`
+- `--csv`: New CSV path for original current in A; defaults to the JSON path with a `.csv` suffix
+
+**Features:**
+- Uses a firmware model selected by product and mounting configuration.
+- Requires firmware 6.1.9 or 6.2.0 with the required interfaces.
+- Confirm support before stopping active output.
+
+**Usage:**
+```bash
+python 13_demo_gravity_compensation.py
+python 13_demo_gravity_compensation.py --observe
+```
+
+[GUI guide (Chinese)](hls-current-demo-guide.md)
+
+---
 
 ### 14. `14_demo_current_control.py`
 
-Use the six current sliders on firmware `6.1.9` or `6.2.0`. The GUI starts with zero current targets after you explicitly enable output. [GUI guide (Chinese)](hls-current-demo-guide.md)
+Control six DIRECT current targets using the GUI sliders.
+
+**Parameters:**
+- `--port`: Serial port; auto-detect when omitted; default `not specified`
+- `--debug`: Show detailed diagnostics
+- `--dry-run`: Print configuration without connecting or opening a window
+- `--observe`: Read-only feedback; closing does not change device output
+- `--preview`: Simulated window without hardware
+- `--interval`: Feedback interval in seconds; default `0.05`
+- `--peak-currents`: Six peak values in A; zero-peak axes cannot be adjusted; default `[0.0, 5.8, 3.0, 0.8, 0.8, 0.0]`
+- `--torque-gains`: Six display-only estimates in N·m/A; uncalibrated; default `[2.0398, 2.0398, 2.0398, 2.0398, 2.0398, 2.0398]`
+- `--output`: New JSON recording path; defaults to a timestamped file under `outputs/current/`
+- `--csv`: New CSV path for original current in A; defaults to the JSON path with a `.csv` suffix
+
+**Features:**
+- Starts with six zero-current targets after explicit confirmation.
+- A zero-current target does not hold the arm or disable torque.
+- Requires firmware 6.1.9 or 6.2.0 with the required interfaces.
+
+**Usage:**
+```bash
+python 14_demo_current_control.py
+python 14_demo_current_control.py --dry-run
+```
+
+[GUI guide (Chinese)](hls-current-demo-guide.md)
+
+---
 
 ### 16. `16_demo_fault_recovery.py`
 
-Requires J1 isolation recovery and v3 feedback. Add `--status` for a read-only check. The default command requests recovery, which may re-enable joints that were previously enabled. Position mode holds the arm at its current pose.
+Request J1 fault-isolation recovery, or read its current state.
 
+**Parameters:**
+- `--port`: Serial port; auto-detect when omitted; default `not specified`
+- `--status`: Read-only status; do not send an operation request
+- `--timeout`: Operation wait limit in seconds; default `3.0`
+- `--debug`: Show detailed diagnostics
+
+**Features:**
+- Requires firmware supporting J1 isolation recovery and v3 feedback.
+- Sends a clear request by default; `--status` is read-only.
+- Reports no_fault, cleared, fault_present or recovery_failed with a reason and request ID.
+- Recovery may re-enable previously enabled joints; position mode holds the current pose.
+- A timeout does not automatically repeat the clear request.
+
+**Usage:**
 ```bash
 python 16_demo_fault_recovery.py --status
 python 16_demo_fault_recovery.py
 ```
 
-### 17. `17_hls_zero_calibration.py`
-
-Reads status by default. `--calibrate` opens the permanent HLS zero calibration workflow. Verify support and the mechanical zero position before confirming. [Calibration guide (Chinese)](hls-zero-calibration.md)
+---
 
 ## ⚙️ Common Parameter Adjustment Scenarios
 
 ### Motion Control Parameter Adjustment:
 
-*New Firmware (6.1.0 and above)*
+- **Speed**: demo 05 uses `--speed_deg_s`; demos 09/10 use `--speed-deg-s`.
+- **Trajectory density**: adjust `--num-points`, or `--num-points-per-segment` for demo 09 Multi-Segment planning.
+- **Trajectory duration**: adjust `--duration`, or `--duration-per-segment` for demo 09 Multi-Segment planning.
 
-- **Speed too fast**: Reduce `speed_deg_s` (range: 5-400 degrees/second)
-- **Motion not smooth**: Increase `num_points` (trajectory interpolation points)
-- **Movement time too long**: Reduce `move_duration` (movement time per waypoint)
+### IK Solver Parameter Adjustment:
 
-### IK Solving Parameter Adjustment:
-- **Solving fails**: Try different `method` (`dls`, `pinv`, `transpose`), increase `multi_start` (recommended 5-10)
-- **Local optimum**: Use `use_random_init=True` or increase `multi_start`
-- **High precision required**: Reduce `tolerance` to 1e-5 or smaller, increase `max_iters`
-- **High speed required**: Use `method='pinv'` or `method='transpose'`
+- **Multiple starts**: adjust `--num-inits` and `--init-strategy` where supported.
+- **Accuracy**: adjust `--pos-tol`, `--ori-tol` and `--max-iters`.
+- **Method**: choose dls, pinv or transpose with `--method`.
 
 ### Drag Teaching Parameter Adjustment:
-- **Sampling frequency**: Adjust `--sample-hz` (default 300.0 Hz), higher frequency records more detail but larger files
-- **Mode selection**: `manual` mode suitable for recording key points, `auto` mode suitable for continuous trajectory
 
----
+- **Sampling**: `--sample_hz` defaults to 200.0 Hz in demo 08.
+- **Mode**: manual records key points; auto samples continuously; replay_only plays a saved motion.

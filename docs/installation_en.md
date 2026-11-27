@@ -35,7 +35,7 @@ With the required dependencies already available in a Python 3.11 environment, r
 python -m pip install -e .
 ```
 
-PyPI currently provides an earlier SDK release. Use this branch's source to get `6.1.9rc1`.
+This branch provides SDK source version `6.1.9rc1`. It has not been repackaged or published as a new wheel. PyPI and existing wheels may contain an earlier version; install this branch from source to use these changes.
 
 ---
 

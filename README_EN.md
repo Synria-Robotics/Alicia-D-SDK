@@ -63,45 +63,44 @@ The **Alicia-D SDK** is a Python toolkit for controlling the "Alicia-D" series o
 ```
 ├── alicia_d_sdk
 │   ├── api
-│   │   └── synria_robot_api.py      # User-level API
+│   │   └── synria_robot_api.py             # User-level API
 │   ├── execution
-│   │   └── trajectory_executor.py     # Execution layer
+│   │   └── trajectory_executor.py          # Execution layer
 │   ├── hardware
-│   │   ├── serial_comm.py           # Serial communication
-│   │   ├── data_parser.py           # Data parser
-│   │   └── servo_driver.py          # Servo driver
+│   │   ├── serial_comm.py                  # Serial communication
+│   │   ├── data_parser.py                  # Data parser
+│   │   └── servo_driver.py                 # Servo driver
 │   ├── __init__.py
 │   └── utils
 │       ├── trajectory_utils.py             # Calculation utilities
-│       └── logger/                  # Logging system
+│       └── logger/                         # Logging system
 ├── docs
-│   ├── api_reference.md             # API reference
-│   ├── examples.md                  # Examples guide
-│   ├── installation.md              # Installation guide
-│   └── logger_levels.md             # Logger levels
+│   ├── api_reference.md                    # API reference
+│   ├── examples.md                         # Examples guide
+│   ├── installation.md                     # Installation guide
+│   └── logger_levels.md                    # Logger levels
 ├── examples
-│   ├── 00_demo_read_version.py      # Read firmware version
-│   ├── 01_torque_switch.py          # Torque switch
-│   ├── 02_demo_set_new_zero.py      # Set new zero configuration
-│   ├── 03_demo_read_state.py        # Read state
-│   ├── 04_demo_move_gripper.py      # Gripper control
-│   ├── 05_demo_move_joint.py        # Joint motion
-│   ├── 06_demo_forward_kinematics.py  # Forward kinematics
-│   ├── 07_demo_inverse_kinematics.py  # Inverse kinematics
-│   ├── 08_demo_drag_teaching.py     # Drag teaching
-│   ├── 09_demo_joint_traj.py        # Joint space trajectory planning
-│   ├── 10_demo_cartesian_traj.py    # Cartesian space trajectory planning
-│   ├── 11_benchmark_read_joints.py  # Joint reading performance benchmark
-│   ├── 12_utmostFPS.py              # Maximum FPS test
-│   ├── 13_demo_gravity_compensation.py  # Gravity compensation
-│   ├── 14_demo_current_control.py       # Current control
-│   ├── 16_demo_fault_recovery.py        # J1 fault recovery
-│   └── 17_hls_zero_calibration.py       # HLS zero calibration
+│   ├── 00_demo_read_version.py             # Read firmware version
+│   ├── 01_torque_switch.py                 # Torque switch
+│   ├── 02_demo_set_new_zero.py             # Set new zero configuration
+│   ├── 03_demo_read_state.py               # Read state
+│   ├── 04_demo_move_gripper.py             # Gripper control
+│   ├── 05_demo_move_joint.py               # Joint motion
+│   ├── 06_demo_forward_kinematics.py       # Forward kinematics
+│   ├── 07_demo_inverse_kinematics.py       # Inverse kinematics
+│   ├── 08_demo_drag_teaching.py            # Drag teaching
+│   ├── 09_demo_joint_traj.py               # Joint space trajectory planning
+│   ├── 10_demo_cartesian_traj.py           # Cartesian space trajectory planning
+│   ├── 11_benchmark_read_joints.py         # Joint reading performance benchmark
+│   ├── 12_utmostFPS.py                     # Maximum FPS test
+│   ├── 13_demo_gravity_compensation.py     # Gravity compensation
+│   ├── 14_demo_current_control.py          # Current control
+│   └── 16_demo_fault_recovery.py           # J1 fault recovery
 ```
 
 ## Installation
 
-Download the source of branch `v6.1.9_Edev`. The SDK reports `6.1.9rc1`. From the source directory, install and activate the Python 3.11 environment with Conda.
+Download the source of branch `v6.1.9_Edev`. From the source directory, install and activate the Python 3.11 environment with Conda.
 
 ```bash
 conda env create -f environment.yml
@@ -117,8 +116,6 @@ python examples/00_demo_read_version.py    # Read firmware version
 python examples/03_demo_read_state.py      # Read arm state
 ```
 
-Demos 13 and 14 support firmware `6.1.9` and `6.2.0`. Demo 16 requires J1 isolation recovery and v3 feedback. Add `--status` to check isolation without issuing a clear request. [Examples Guide](docs/examples_en.md)
-
 ## Documentation
 
 **English Documentation:**
@@ -132,3 +129,5 @@ Demos 13 and 14 support firmware `6.1.9` and `6.2.0`. Demo 16 requires J1 isolat
 *   [示例说明](docs/examples.md)
 *   [API 参考](docs/api_reference.md)
 *   [日志级别](docs/logger_levels.md)
+*   [调零指南](docs/hls-zero-calibration.md)
+*   [电流与重力补偿图形演示](docs/hls-current-demo-guide.md)

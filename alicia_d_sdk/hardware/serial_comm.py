@@ -51,6 +51,7 @@ class SerialComm:
         self.baudrate = 1000000
         self.debug_mode = debug_mode
         self.serial_port = None
+        self._has_connected = False
         self.last_log_time = 0
         self._last_print_time = 0
         self._lock = lock if lock is not None else threading.Lock()
@@ -80,6 +81,8 @@ class SerialComm:
                 debug=self.debug_mode,
                 identity_validator=getattr(self, 'identity_validator', None))
             self.serial_port = result.serial_port
+            self._has_connected = True
+            self.last_connection_error = None
             self._selected_port = result.port
             self.expected_serial_number = result.identity['serial_number']
             self.version_info = result.identity
@@ -114,13 +117,17 @@ class SerialComm:
         """Send data under the serial lock.
 
         :param data: Data to send.
-        :return: True if the data was sent. A disconnect does not replay the command.
+        :return: True if sent. Initial use may connect; a lost connection never replays the command.
         """
         with self._lock:
             try:
                 if not self.serial_port or not self.serial_port.is_open:
-                    logger.warning("串口未连接；请显式重新连接，不自动扫描或重放控制指令")
-                    return False
+                    if self.serial_port is None and not self._has_connected:
+                        if not self.connect():
+                            return False
+                    else:
+                        logger.warning("串口已断开；请显式重新连接，不自动重放控制指令")
+                        return False
 
                 # Convert to byte array
                 data_bytes = bytes(data)
@@ -236,8 +243,7 @@ class SerialComm:
                     return list(candidate)
                 else:
                     # Checksum failed
-                    if self.debug_mode:
-                        logger.debug(f"CRC Error. Raw: {' '.join(f'{b:02X}' for b in candidate)}")
+                    logger.warning(f"CRC Error. Raw: {' '.join(f'{b:02X}' for b in candidate)}")
                     self._rx_buffer.pop(0)
 
             return None

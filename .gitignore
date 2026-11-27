@@ -75,3 +75,9 @@ logs/
 /docs/demo25-mit-control.md
 /docs/current-target-vs-limit.md
 /docs/hls-force-protocol.md
+
+# 上位机兼容核验为本地维护记录，不作为客户文档发布。
+/docs/默认分支兼容说明.md
+
+# 调零统一使用02号，17号兼容入口仅在本地保留。
+/examples/17_hls_zero_calibration.py
