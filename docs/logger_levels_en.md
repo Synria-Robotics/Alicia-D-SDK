@@ -8,7 +8,7 @@ By setting the minimum log level, you can control which log messages are display
 
 ## Log Level Definition
 
-Log levels are arranged from low to high importance:
+Console filtering uses the following numeric order. SUCCESS has a higher numeric value than ERROR; this is a display threshold, not an error-severity ranking:
 
 | Level | Value | Description |
 |-------|-------|-------------|
@@ -40,7 +40,7 @@ logger = BeautyLogger(
     min_level=LogLevel.DEBUG
 )
 
-# Only show ERROR level logs
+# Show ERROR and higher numeric levels (including SUCCESS)
 logger = BeautyLogger(
     log_dir="logs", 
     log_name="app.log", 
@@ -65,7 +65,7 @@ logger.debug("Now this DEBUG message will be displayed")
 # Change to only show errors
 logger.set_min_level(LogLevel.ERROR)
 logger.warning("This WARNING message will not be displayed")
-logger.error("This ERROR message will be displayed")
+logger.error("This ERROR message will be displayed", raise_exception=False)
 ```
 
 ### 3. Practical Usage Example
@@ -73,18 +73,21 @@ logger.error("This ERROR message will be displayed")
 ```python
 from alicia_d_sdk.utils.logger import BeautyLogger, LogLevel
 
+development_mode = True
+verbose_mode = False
+
 # Development environment: show all logs
 if development_mode:
     logger = BeautyLogger("logs", "dev.log", min_level=LogLevel.DEBUG)
 else:
-    # Production environment: only show warnings and errors
+    # Production environment: filter at the WARNING threshold
     logger = BeautyLogger("logs", "prod.log", min_level=LogLevel.WARNING)
 
 # Log messages at different levels
 logger.debug("Detailed debug information")
 logger.info("Application running normally")
 logger.warning("Warning that needs attention")
-logger.error("Error occurred")
+logger.error("Error occurred", raise_exception=False)
 
 # Adjust level at runtime as needed
 if verbose_mode:
@@ -100,6 +103,8 @@ if verbose_mode:
 3. **Level Validation**: The `set_min_level()` method validates that the level value is valid, invalid levels will raise `ValueError`.
 
 4. **Backward Compatibility**: Existing code requires no modification, new feature is fully backward compatible.
+
+5. **Error behavior**: `logger.error(message)` writes the log and raises an exception by default, even when console output is filtered. Use `raise_exception=False` to record an error without raising. WARNING/ERROR thresholds also display SUCCESS because its numeric value is higher.
 
 ## Error Handling
 
@@ -119,5 +124,11 @@ except ValueError as e:
 
 ## Complete Example
 
-See the `examples/logger_level_demo.py` file for complete demonstration code.
+```python
+from alicia_d_sdk.utils.logger import BeautyLogger, LogLevel
 
+logger = BeautyLogger("logs", "app.log", min_level=LogLevel.WARNING)
+logger.info("Written to the file, filtered from the console")
+logger.warning("Written to the file and console")
+logger.error("Record only; continue running", raise_exception=False)
+```

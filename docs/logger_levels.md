@@ -8,7 +8,7 @@ Alicia-D-SDK 的日志器现在支持日志级别过滤功能，允许用户控�
 
 ## 日志级别定义
 
-日志级别按重要性从低到高排列：
+控制台按以下数值顺序过滤。SUCCESS的数值高于ERROR，表示显示阈值顺序，不代表错误严重程度：
 
 | 级别 | 数值 | 描述 |
 |------|------|------|
@@ -40,7 +40,7 @@ logger = BeautyLogger(
     min_level=LogLevel.DEBUG
 )
 
-# 只显示 ERROR 级别的日志
+# 显示 ERROR 及更高数值级别的日志（包括 SUCCESS）
 logger = BeautyLogger(
     log_dir="logs", 
     log_name="app.log", 
@@ -65,7 +65,7 @@ logger.debug("Now this DEBUG message will be displayed")
 # Change to only show errors
 logger.set_min_level(LogLevel.ERROR)
 logger.warning("This WARNING message will not be displayed")
-logger.error("This ERROR message will be displayed")
+logger.error("This ERROR message will be displayed", raise_exception=False)
 ```
 
 ### 3. 实际使用示例
@@ -73,18 +73,21 @@ logger.error("This ERROR message will be displayed")
 ```python
 from alicia_d_sdk.utils.logger import BeautyLogger, LogLevel
 
+development_mode = True
+verbose_mode = False
+
 # 开发环境：显示所有日志
 if development_mode:
     logger = BeautyLogger("logs", "dev.log", min_level=LogLevel.DEBUG)
 else:
-    # 生产环境：只显示警告和错误
+    # 生产环境：按 WARNING 阈值过滤
     logger = BeautyLogger("logs", "prod.log", min_level=LogLevel.WARNING)
 
 # Log messages at different levels
 logger.debug("Detailed debug information")
 logger.info("Application running normally")
 logger.warning("Warning that needs attention")
-logger.error("An error occurred")
+logger.error("An error occurred", raise_exception=False)
 
 # 运行时根据需要调整级别
 if verbose_mode:
@@ -100,6 +103,8 @@ if verbose_mode:
 3. **级别验证**：`set_min_level()` 方法会验证级别值是否有效，无效级别会抛出 `ValueError`。
 
 4. **向后兼容**：现有代码无需修改，新功能完全向后兼容。
+
+5. **错误日志与异常**：`logger.error(message)`默认写日志后抛出异常，即使控制台输出被过滤也会抛出。仅记录而继续运行时，显式传入`raise_exception=False`。WARNING/ERROR阈值也会显示数值更高的SUCCESS。
 
 ## 错误处理
 
@@ -119,4 +124,11 @@ except ValueError as e:
 
 ## 完整示例
 
-查看 `examples/logger_level_demo.py` 文件获取完整的演示代码。
+```python
+from alicia_d_sdk.utils.logger import BeautyLogger, LogLevel
+
+logger = BeautyLogger("logs", "app.log", min_level=LogLevel.WARNING)
+logger.info("写入文件，控制台过滤")
+logger.warning("写入文件并显示")
+logger.error("仅记录，继续运行", raise_exception=False)
+```

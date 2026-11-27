@@ -231,6 +231,8 @@ robot = create_robot()
 
   Recovery may restore previously enabled joints and holds the current pose in position mode. Query an unconfirmed outcome without automatically repeating the clear request.
 
+  With supporting firmware, healthy joints may remain enabled during isolation. An explicit OFF while isolated cancels the saved re-enable intent. Interpret fault, isolation and output state together; a latched fault does not mean every joint is disabled.
+
 
 ---
 
