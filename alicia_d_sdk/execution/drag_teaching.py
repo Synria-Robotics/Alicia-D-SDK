@@ -12,7 +12,9 @@ from typing import List, Dict, Any, Optional
 from datetime import datetime
 import numpy as np
 
-from alicia_d_sdk.utils.trajectory_utils import record_waypoints_manual
+from alicia_d_sdk.utils.trajectory_utils import (
+    record_waypoints_manual, _demo_has_gripper, _wait_for_replay_target,
+)
 from alicia_d_sdk.utils import precise_sleep
 
 
@@ -22,6 +24,7 @@ class DragTeaching:
     def __init__(self, args, controller):
         self.args = args
         self.controller = controller
+        self._recorded_sample_hz = None
 
     def setup(self):
         """初始化设置"""
@@ -44,8 +47,10 @@ class DragTeaching:
         print("After disabling torque, drag the robot arm and the system will automatically record the trajectory")
 
         input("Press Enter to start...")
-        self.controller.torque_control('off')
-        print("[Safety] Torque disabled, you can drag the robot arm")
+        if not self.controller.torque_control('off'):
+            raise RuntimeError('关闭力矩请求发送失败，停止录制')
+        print("[Safety] Torque-disable request sent; support the arm and confirm its state")
+        self._recorded_sample_hz = getattr(self.args, 'sample_hz', 100.0)
 
         # 记录变量
         trajectory = []
@@ -87,8 +92,9 @@ class DragTeaching:
             thread.join(timeout=1.0)
 
         finally:
-            self.controller.torque_control('on')
-            print("[Safety] Torque re-enabled")
+            if not self.controller.torque_control('on'):
+                raise RuntimeError('恢复力矩请求发送失败，未确认恢复状态')
+            print("[Safety] Torque-enable request sent")
 
         print(f"[Complete] Recorded {len(trajectory)} points")
         return trajectory
@@ -154,6 +160,7 @@ class DragTeaching:
         # 临时保存原始参数并设置为原始模式
         self._original_mode = self.args.mode
         self.args.mode = original_mode
+        self._recorded_sample_hz = meta.get('sample_hz')
 
         return data
 
@@ -193,143 +200,96 @@ class DragTeaching:
 
         return save_dir
 
+    def _replay_times(self, data):
+        """@brief 还原auto记录的相对节奏；只使用记录时间或实际保存的采样率。"""
+        try:
+            values = np.asarray([point['t'] for point in data], dtype=float)
+            if (np.all(np.isfinite(values)) and values[0] >= 0
+                    and np.all(np.diff(values) > 0)):
+                return values - values[0]
+        except (KeyError, TypeError, ValueError):
+            pass
+        recorded_hz = self._recorded_sample_hz
+        # 直接回放刚录制的auto数据时，args即本次实际采样配置。
+        if recorded_hz is None and not hasattr(self, '_original_mode'):
+            recorded_hz = getattr(self.args, 'sample_hz', None)
+        try:
+            recorded_hz = float(recorded_hz)
+        except (TypeError, ValueError):
+            recorded_hz = 0.0
+        if not np.isfinite(recorded_hz) or recorded_hz <= 0:
+            raise ValueError('auto记录缺少有效时间和已保存采样率，未发送运动目标')
+        print(f"[Warning] Invalid/missing recorded times; using recorded sample_hz={recorded_hz:g}")
+        return np.arange(len(data), dtype=float) / recorded_hz
+
     def replay(self, data: List[Dict[str, Any]]):
-        """根据模式回放轨迹"""
+        """按原录制用途回放；失败停止续发，只有确认终点后才报告完成。"""
         if not data:
             return
+        speed_deg_s = getattr(self.args, 'speed_deg_s', 10)
+        mode = self.args.mode
+        if mode not in ('manual', 'auto'):
+            raise ValueError(f'Unsupported recorded mode: {mode}')
+        has_gripper = _demo_has_gripper(self.controller)
+        # 身份只在准备阶段读取缓存；旧文件的被动握把字段仍予保留。
+        targets = []
+        for point in data:
+            joints = np.asarray(point['q'], dtype=float)
+            if joints.shape != (6,) or not np.all(np.isfinite(joints)):
+                raise ValueError('轨迹点必须包含六轴有效弧度，未发送运动目标')
+            grip = point.get('grip') if has_gripper else None
+            if grip is not None:
+                if not np.isfinite(grip) or not 0 <= grip <= 1000:
+                    raise ValueError('夹爪目标无效，未发送运动目标')
+                grip = int(grip)
+            targets.append((point['q'], grip))
+        times = self._replay_times(data) if mode == 'auto' else None
 
-        # 获取目标速度和加速度参数
-        speed_deg_s = getattr(self.args, "speed_deg_s", 10)  # 目标速度，度/秒
-        acceleration_deg_s2 = 22.0  # 加速度，度/秒²
-
-        def _sleep_based_on_velocity(point: Dict[str, Any], prev_joints: Optional[np.ndarray]):
-            """
-            Calculate wait time based on joint angle difference, target velocity and acceleration.
-            
-            :param point: Current waypoint with joint angles
-            :param prev_joints: Previous waypoint joint angles, None for first point
-            :return: Wait time in seconds
-            """
-            if prev_joints is None:
-                return 0.0
-
-            # Convert joint angles from radians to degrees
-            current_joints = np.array(point["q"])
-            prev_joints_array = np.array(prev_joints)
-
-            # Calculate angle difference for each joint (in degrees)
-            angle_diff_deg = np.abs(np.degrees(current_joints - prev_joints_array))
-
-            # Use a robust diff to avoid being dominated by a single joint
-            # 75th percentile lets most joints move smoothly while ignoring extreme outliers
-            effective_angle_diff = float(np.percentile(angle_diff_deg, 75))
-
-            if effective_angle_diff < 1e-6:  # Very small movement, no wait needed
-                return 0.0
-
-            # Calculate motion time based on acceleration and velocity
-            # If distance is large enough to reach target velocity
-            min_distance_to_reach_velocity = (speed_deg_s ** 2) / acceleration_deg_s2
-
-            if effective_angle_diff >= min_distance_to_reach_velocity:
-                # Trapezoidal profile: accelerate, constant velocity, decelerate
-                # Accelerate time: t_acc = v/a
-                # Accelerate distance: s_acc = v²/(2a)
-                # Constant velocity distance: s_const = Δθ - 2*s_acc = Δθ - v²/a
-                # Constant velocity time: t_const = s_const/v = (Δθ - v²/a)/v = Δθ/v - v/a
-                # Total time: t = 2*t_acc + t_const = 2*v/a + Δθ/v - v/a = v/a + Δθ/v
-                motion_time = speed_deg_s / acceleration_deg_s2 + effective_angle_diff / speed_deg_s
-            else:
-                # Triangular profile: accelerate then decelerate (never reach max velocity)
-                # Each half: Δθ/2 = 0.5 * a * (t/2)², so Δθ = a * t²/4
-                # Therefore: t = 2 * sqrt(Δθ / a)
-                motion_time = 2.0 * np.sqrt(effective_angle_diff / acceleration_deg_s2)
-
-            return motion_time
-
-        print(f"\n=== Trajectory Replay ===")
-        print(f"Replay mode: {self.args.mode}")
-        replay = input(f"Replay trajectory ({len(data)} points)? (y/n): ").strip().lower()
-        if replay != 'y':
+        print("\n=== Trajectory Replay ===")
+        print(f"Replay mode: {mode}")
+        if input(f"Replay trajectory ({len(data)} points)? (y/n): ").strip().lower() != 'y':
             return
-
         print("[Replay] Starting...")
-
-        # Move to starting point
-        first_point = data[0]
         print("[Replay] Moving to starting point (speed 30)...")
         try:
-            self.controller.set_robot_state(
-                target_joints=first_point["q"],
-                gripper_value=first_point.get("grip", 0.0),
-                joint_format='rad',
-                speed_deg_s=30,
-                wait_for_completion=True,
-            )
-        except Exception as e:
-            print(f"[Warning] Failed to move to starting point: {e}")
-
-        time.sleep(0.001)
-        print("[Replay] Starting trajectory playback...")
-
-        # 初始化前一个点的关节角度为第一个点
-        prev_joints = data[0]["q"]
-
-        if self.args.mode == 'auto':
-            # Auto mode: use direct setting for fast replay
-            print("[Replay] Using direct setting mode (fast)")
-            for i, point in enumerate(data):
-                try:
-                    self.controller.set_robot_state(
-                        target_joints=point["q"],
-                        gripper_value=point.get("grip", 0.0),
-                        joint_format='rad',
-                        speed_deg_s=speed_deg_s,
-                        tolerance=0.3,
-                        wait_for_completion=True,
-                    )
-                    prev_joints = point["q"]
-
-                    print(f"[Replay] {i+1}/{len(data)}")
-                except Exception as e:
-                    print(f"[Error] Failed to replay point {i+1}: {e}")
-
-        elif self.args.mode == 'manual':
-            # Manual mode: use interpolated motion for smooth replay
-            print("[Replay] Using interpolated motion mode (smooth)")
-            for i, point in enumerate(data):
-                try:
-                    motion_time = _sleep_based_on_velocity(point, prev_joints if i > 0 else None)
-                    start_time = time.time()
-                    
-                    self.controller.set_robot_state(
-                        target_joints=point["q"],
-                        gripper_value=int(point.get("grip", 0.0)) if point.get("grip") is not None else None,
-                        joint_format='rad',
-                        speed_deg_s=speed_deg_s,
-                        wait_for_completion=False
-                    )
-
-                    # Wait based on calculated motion time with speed factor adjustment
-                    # Speed factor accounts for actual vs theoretical time ratio at different speeds
-                    if motion_time > 0:
-                        elapsed = time.time() - start_time
-                        remaining_time = motion_time - elapsed
-                        if remaining_time > 0:
-                            speed_factor = max(1.0, speed_deg_s / 5.0)
-                            time.sleep(remaining_time / speed_factor)
-
-                    prev_joints = point["q"]
-
-                    print(f"[Replay] {i+1}/{len(data)}")
-
-                except Exception as e:
-                    print(f"[Error] Failed to replay point {i+1}: {e}")
-
+            if not self.controller.set_robot_state(
+                target_joints=targets[0][0], gripper_value=targets[0][1],
+                joint_format='rad', speed_deg_s=30, wait_for_completion=True,
+            ):
+                print("[Error] Starting point not confirmed; stopped sending targets")
+                return
+            time.sleep(0.001)
+            print("[Replay] Starting trajectory playback...")
+            print("[Replay] Using waypoint mode (wait for arrival)" if mode == 'manual'
+                  else "[Replay] Using recorded timing (continuous)")
+            start_time = time.perf_counter()
+            for i, (joints, grip) in enumerate(targets):
+                if times is not None:
+                    delay = times[i] - (time.perf_counter() - start_time)
+                    if delay > 0:
+                        time.sleep(delay)
+                kwargs = dict(target_joints=joints, gripper_value=grip, joint_format='rad',
+                              speed_deg_s=speed_deg_s, wait_for_completion=mode == 'manual')
+                if mode == 'auto':
+                    kwargs['tolerance'] = 0.3  # 沿用原auto回放容差，仅终点核验使用。
+                if not self.controller.set_robot_state(**kwargs):
+                    print(f"[Error] Replay point {i+1} failed; stopped sending targets")
+                    return
+                print(f"[Replay] {i+1}/{len(data)}")
+            if mode == 'auto' and not _wait_for_replay_target(
+                self.controller, targets[-1][0], targets[-1][1], tolerance=0.3, timeout=10.0,
+            ):
+                print("[Error] Final target not confirmed; replay incomplete")
+                return
+        except Exception as error:
+            print(f"[Error] Replay failed; stopped sending targets: {error}")
+            return
         print("[Replay] Complete")
+
 
     def run(self):
         """运行主程序"""
+        replay_only = self.args.mode == 'replay_only'
         try:
             # 对于replay_only模式，在setup之前先验证动作是否存在
             if self.args.mode == 'replay_only':
@@ -368,7 +328,7 @@ class DragTeaching:
 
             if data:
                 # 只有非replay_only模式才保存数据
-                if self.args.mode != 'replay_only':
+                if not replay_only:
                     save_dir = self.save_data(data)
 
                     if save_dir:
@@ -380,10 +340,6 @@ class DragTeaching:
                 # 回放
                 self.replay(data)
 
-                # 恢复原始模式（对于replay_only）
-                if hasattr(self, '_original_mode'):
-                    self.args.mode = self._original_mode
-
             else:
                 print("[Complete] No data recorded or loading failed")
 
@@ -391,6 +347,9 @@ class DragTeaching:
             print("\n[Interrupted] User interrupted")
         except Exception as e:
             print(f"[Error] Run failed: {e}")
+        finally:
+            if hasattr(self, '_original_mode'):
+                self.args.mode = self._original_mode
 
 
 def list_available_motions() -> List[str]:

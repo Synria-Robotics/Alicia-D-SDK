@@ -30,11 +30,15 @@ def main(args):
     try:
         logger.warning("Please manually hold the robot arm!!!")
         input("Press Enter to disable torque...")
-        robot.torque_control('off')
+        if not robot.torque_control('off'):
+            logger.warning("Torque-disable request failed; no further commands will be sent.")
+            return
         
         input("Press Enter to re-enable torque (Ctrl+C to exit without re-enabling)...")
-        robot.torque_control('on')
-        logger.info("Torque re-enabled.")
+        if not robot.torque_control('on'):
+            logger.warning("Torque-enable request failed; output state is unconfirmed.")
+            return
+        logger.info("Torque-enable request sent.")
         
     
     except (KeyboardInterrupt, EOFError):

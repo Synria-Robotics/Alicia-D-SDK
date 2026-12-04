@@ -40,6 +40,7 @@ from robocore.utils.beauty_logger import beauty_print, beauty_print_array
 from robocore.utils.backend import to_numpy
 
 from alicia_d_sdk.utils.trajectory_utils import (
+    _wait_for_replay_target,
     handle_manual_record_mode,
     handle_load_file_mode,
     prompt_num_waypoints,
@@ -230,13 +231,21 @@ def main(args):
             gripper_values=None,
             initial_tolerance=0.5,
             ik_success_rate=success_rate,
-            min_success_rate=0.8
+            min_success_rate=0.8,
+            on_failure=lambda _index, _message: False,
         )
 
         if exec_result.get('cancelled', False):
             robot.disconnect()
             return
 
+        if not exec_result.get('success', False):
+            beauty_print("Trajectory command failed; stopped sending targets", type="error")
+            return
+        if not _wait_for_replay_target(robot, joint_angles[-1], None,
+                                       tolerance=0.5, timeout=args.timeout):
+            beauty_print("Final target not confirmed; trajectory incomplete", type="error")
+            return
         beauty_print("Trajectory execution completed", type="success")
 
     except KeyboardInterrupt:

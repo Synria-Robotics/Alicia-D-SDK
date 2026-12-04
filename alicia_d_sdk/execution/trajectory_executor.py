@@ -216,7 +216,7 @@ class _BaseTrajectoryExecutor:
         # Calculate statistics
         exec_time = time.time() - self.start_time
         
-        beauty_print(f"Trajectory execution completed:")
+        beauty_print("Trajectory command submission finished:")
         print(f"  Executed: {self.executed_count}/{n_points} points")
         print(f"  Failed: {self.failed_count}/{n_points} points")
         print(f"  Total time: {exec_time:.4f} s (target: {duration:.3f} s)" if duration > 0 else f"  Total time: {exec_time:.4f} s")

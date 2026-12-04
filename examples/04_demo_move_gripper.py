@@ -60,8 +60,8 @@ def main(args):
                 gripper_speed_deg_s=100,
             )
             if not ok:
-                logger.warning(f"{step}: command failed")
-                continue
+                logger.warning(f"{step}: target not confirmed; stopped sending further targets")
+                break
 
             current = robot.get_robot_state("gripper")
             if current is not None:

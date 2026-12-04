@@ -67,7 +67,10 @@ def main(args):
         if ik_result.get('motion_executed', False):
             beauty_print("✓ Robot arm moved to target position")
         else:
-            beauty_print("(Motion not executed)")
+            if args.execute or args.force_execute:
+                beauty_print("Motion failed or target arrival was not confirmed", type="warning")
+            else:
+                beauty_print("(Motion not requested)")
     else:
         print(f"  Iterations: {ik_result.get('iters', 0)}/{args.max_iters}")
         print(f"  Position error: {ik_result.get('pos_err', float('inf')):.6e} m (Tolerance: {args.pos_tol:.6e} m)")

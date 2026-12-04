@@ -66,6 +66,15 @@ def get_product_identity(serial_number):
     return _PRODUCTS.get(serial_number[:4])
 
 
+def product_has_gripper(serial_number):
+    """@brief 仅已确认的ADF型号具有夹爪；不查询设备或按系列／角色推定。
+    @param serial_number 已有连接快照中的产品代码或序列号。
+    @return ADF前缀且完整产品代码已知时为True，其余为False。
+    """
+    return (isinstance(serial_number, str) and serial_number.startswith('ADF')
+            and get_product_identity(serial_number) is not None)
+
+
 
 def require_product_request(serial_number, data):
     """@brief 发送前核验力控写入的产品资格；查询、停止及位置模式返回不受此限制。

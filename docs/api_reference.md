@@ -45,7 +45,7 @@ robot = create_robot()
 
 #### 运动控制：
 - `set_home(speed_deg_s=10, gripper_speed_deg_s=483.4)`  
-  移动机械臂到初始位置
+  移动机械臂到初始位置。仅已确认的ADF操作臂同时请求夹爪张开到1000；非ADF不生成夹爪目标，使用已有身份快照，不新增查询。
   
   **参数：**
   - `speed_deg_s`: 关节运动速度（度/秒），可以是 int/float（所有关节相同）或 list/array（每个关节不同速度），默认 10
@@ -66,7 +66,7 @@ robot = create_robot()
   - `timeout`: 最大等待时间（秒），默认 10.0
   - `wait_for_completion`: 如果为 True，等待到达目标位置，默认 True
   
-  **返回值：** 布尔值。`wait_for_completion=False`时表示发送结果；开启等待时还执行原有到位检查，超时返回False。夹爪反馈始终不可用时，保留按发送成功处理的原有兼容行为。
+  **返回值：** 布尔值。`wait_for_completion=False`仍只表示发送结果，允许未到位时连续更新目标，不增加到位查询、等待或重发。开启等待时要求完整有效的六轴反馈；夹爪目标存在但最终无法取得反馈时返回False。原先误报成功的等待调用现在会返回False，调用者须检查结果；签名、默认容差、超时和帧格式保持不变。
 
 - `set_pose(target_pose, backend=None, method='dls', pos_tol=1e-3, ori_tol=1e-3, max_iters=500, num_initial_guesses=10, initial_guess_strategy='current', initial_guess_scale=1.0, random_seed=None, speed_deg_s=10, gripper_speed_deg_s=483.4, execute=True, force_execute=False)`  
   使用逆运动学移动末端执行器到目标位姿
@@ -184,6 +184,8 @@ robot = create_robot()
   只读查询重力补偿状态；PENDING结果需继续查询确认，其中raw电流字段不代表实测电流。
 
 #### 夹爪控制：
+仅已确认的ADF操作臂具有夹爪。非ADF示教臂的同名反馈字段是被动握把读数，不能作为夹爪执行目标。08／09回放会保留历史文件中的该字段，但非ADF只回放六轴。
+
 - `set_robot_state(gripper_value=...)`  
   通过统一接口控制夹爪，gripper_value 范围 0-1000（0为完全闭合，1000为完全张开）
   

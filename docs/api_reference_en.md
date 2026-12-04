@@ -45,7 +45,7 @@ robot = create_robot()
 
 #### Motion Control:
 - `set_home(speed_deg_s=10, gripper_speed_deg_s=483.4)`  
-  Move the robot to the initial position
+  Move the robot to the initial position. Only a confirmed ADF arm also receives a gripper-open target of 1000. Non-ADF arms receive no generated gripper target; identity comes from the existing connection snapshot without an extra query.
   
   **Parameters:**
   - `speed_deg_s`: Joint motion speed (degrees per second), can be int/float (same for all joints) or list/array (per-joint speeds), default 10
@@ -66,7 +66,7 @@ robot = create_robot()
   - `timeout`: Maximum wait time (seconds), default 10.0
   - `wait_for_completion`: If True, wait until target reached, default True
   
-  **Returns:** A boolean. With `wait_for_completion=False`, success means the target was sent. With waiting enabled, the method also applies its existing arrival checks; a timeout returns False. Gripper feedback that remains unavailable retains the existing send-success fallback.
+  **Returns:** A boolean. With `wait_for_completion=False`, success still means sent; targets may be updated before arrival, without added arrival queries, waits or retries. Waiting requires complete valid six-axis feedback. A gripper target whose final feedback remains unavailable returns False. Waiting calls that previously reported false success now return False, which callers must handle. Signatures, default tolerances, timeouts and frame formats are unchanged.
 
 - `set_pose(target_pose, backend=None, method='dls', pos_tol=1e-3, ori_tol=1e-3, max_iters=500, num_initial_guesses=10, initial_guess_strategy='current', initial_guess_scale=1.0, random_seed=None, speed_deg_s=10, gripper_speed_deg_s=483.4, execute=True, force_execute=False)`  
   Move the end-effector to target pose using inverse kinematics
@@ -184,6 +184,8 @@ robot = create_robot()
   Read gravity-compensation state. A pending result needs a later query; raw current fields are not measured current.
 
 #### Gripper Control:
+Only confirmed ADF arms have a gripper actuator. On non-ADF teaching arms the similarly named feedback field is a passive handle reading, not an executable gripper target. Demos 08/09 retain that field in old files but replay only six joints on non-ADF arms.
+
 - `set_robot_state(gripper_value=...)`  
   Control gripper through unified interface, gripper_value range 0-1000 (0 is fully closed, 1000 is fully open)
   

@@ -19,6 +19,48 @@ from typing import Optional, Tuple, List, Callable, Any
 from robocore.utils.beauty_logger import beauty_print, beauty_print_array
 from robocore.utils.backend import to_numpy
 from robocore.transform import make_transform, quaternion_to_matrix, rpy_to_matrix, matrix_to_quaternion
+from alicia_d_sdk.hardware.product_identity import product_has_gripper
+
+
+def _demo_has_gripper(controller):
+    """@brief 复用已有身份快照确认ADF夹爪资格；不发送查询。"""
+    info = getattr(getattr(getattr(controller, 'servo_driver', None), 'serial_comm', None),
+                   'version_info', None) or {}
+    return product_has_gripper(info.get('serial_number'))
+
+
+def _wait_for_replay_target(controller, joints, gripper, tolerance, timeout):
+    """@brief 仅在回放末点只读核验六轴及实际夹爪，不发送或重发目标。
+    @param controller 已连接的API对象。
+    @param joints 六轴目标弧度。
+    @param gripper ADF夹爪目标0~1000；无执行目标时为None。
+    @param tolerance 沿用调用方的关节容差，单位rad。
+    @param timeout 本次只读核验预算，单位s。
+    @return 预算内取得完整有效反馈且目标到位时为True，否则为False。
+    """
+    target = np.asarray(joints, dtype=float)
+    if target.shape != (6,) or not np.all(np.isfinite(target)):
+        return False
+    if gripper is not None and not np.isfinite(gripper):
+        return False
+    deadline = time.monotonic() + timeout
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return False
+        state = controller.get_robot_state('joint_gripper', timeout=min(1.0, remaining))
+        if state is not None and state.angles is not None:
+            current = np.asarray(state.angles, dtype=float)
+            joints_reached = (current.shape == (6,) and np.all(np.isfinite(current))
+                              and np.all(np.abs(current - target) <= tolerance))
+            grip_reached = (gripper is None or
+                            (state.gripper is not None and np.isfinite(state.gripper)
+                             and abs(state.gripper - gripper) <= 5.0))
+            if joints_reached and grip_reached:
+                return True
+        remaining = deadline - time.monotonic()
+        if remaining > 0:
+            time.sleep(min(0.05, remaining))
 
 
 def get_motion_file_dir() -> str:
@@ -78,8 +120,9 @@ def record_waypoints_manual(controller,
     print("After disabling torque, drag to target position and press Enter to record")
 
     input("Press Enter to start...")
-    controller.torque_control('off')
-    print("[Safety] Torque disabled, you can drag the robot arm")
+    if not controller.torque_control('off'):
+        raise RuntimeError('关闭力矩请求发送失败，停止录制')
+    print("[Safety] Torque-disable request sent; support the arm and confirm its state")
 
     waypoints = []
 
@@ -117,8 +160,9 @@ def record_waypoints_manual(controller,
                         print(f"[Record] Point {len(waypoints)}")
 
     finally:
-        controller.torque_control('on')
-        print("[Safety] Torque re-enabled")
+        if not controller.torque_control('on'):
+            raise RuntimeError('恢复力矩请求发送失败，未确认恢复状态')
+        print("[Safety] Torque-enable request sent")
 
     return waypoints
 
@@ -393,8 +437,9 @@ def record_cartesian_waypoints_manual(robot) -> Optional[np.ndarray]:
     beauty_print("After disabling torque, drag to target position and press Enter to record")
     
     input("Press Enter to start...")
-    robot.torque_control('off')
-    beauty_print("[Safety] Torque disabled, you can drag the robot arm", type="warning")
+    if not robot.torque_control('off'):
+        raise RuntimeError('关闭力矩请求发送失败，停止录制')
+    beauty_print("[Safety] Torque-disable request sent; support the arm and confirm its state", type="warning")
     
     waypoints = []
     
@@ -423,8 +468,9 @@ def record_cartesian_waypoints_manual(robot) -> Optional[np.ndarray]:
             print(f"  Quaternion (xyzw): {beauty_print_array(quat)}")
     
     finally:
-        robot.torque_control('on')
-        beauty_print("[Safety] Torque re-enabled", type="success")
+        if not robot.torque_control('on'):
+            raise RuntimeError('恢复力矩请求发送失败，未确认恢复状态')
+        beauty_print("[Safety] Torque-enable request sent", type="info")
     
     if len(waypoints) < 2:
         beauty_print("At least 2 waypoints required to generate trajectory", type="warning")

@@ -230,12 +230,12 @@ python 07_demo_inverse_kinematics.py --execute --num-inits 10
 ---
 
 ### 8. `08_demo_drag_teaching.py`
-Drag teaching demonstration: Record a series of trajectory points by manually dragging the robot arm, and can replay. Supports manual interpolation, automatic fast, and replay-only modes.
+Manual mode records key waypoints and confirms arrival at each point. Auto mode records continuously, replays recorded timing and verifies its start and end. Replay-only loads existing motions without rewriting the original files.
 
 **Parameters:**
 - `--port`: Serial port (optional)
 - `--speed_deg_s`: Joint motion speed (degrees/second), default 15, range 10-80
-- `--mode`: Drag teaching mode, optional `manual` (manual interpolation), `auto` (automatic fast), or `replay_only` (replay only); omitted means interactive selection
+- `--mode`: Drag teaching mode, optional `manual` (key waypoints), `auto` (continuous sampling), or `replay_only` (replay only); omitted means interactive selection
 - `--sample_hz`: Automatic mode sampling frequency, default 200.0 Hz
 - `--save-motion`: Motion name (recording mode: new motion name; replay mode: existing motion name); omitted means interactive input
 - `--list-motions`: List all available motions and exit
@@ -244,7 +244,11 @@ Drag teaching demonstration: Record a series of trajectory points by manually dr
 - Disable torque to enter teaching mode
 - Manually drag robot arm to record trajectory
 - Supports manual mode (record key points) and automatic mode (continuous sampling)
-- Replay recorded trajectory
+- Replay stops sending targets when the start, any command or arrival check fails; completion is reported only after confirmation
+- Only confirmed ADF arms execute gripper targets. Non-ADF handle readings remain in recorded files, but playback executes only six joints
+- Existing speeds, tolerances and timeouts are retained. Old auto files use valid recorded relative times, or a valid sample_hz saved in the file with an explicit notice. If timing cannot be recovered, playback is rejected before motion
+
+Demos 09/10 retain asynchronous timed streaming between their endpoints. A failure stops further targets; only after all sends succeed is the endpoint checked read-only. Stopping sends does not confirm that the robot has stopped or disabled output. Torque examples and recording helpers check request-send results without claiming independent hardware-state verification.
 
 **Usage:**
 ```bash

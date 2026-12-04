@@ -20,7 +20,7 @@ Responsibilities:
 from alicia_d_sdk.utils import precise_sleep
 from alicia_d_sdk.utils import logger
 from alicia_d_sdk.hardware.data_parser import JointState
-from alicia_d_sdk.hardware.product_identity import get_product_identity
+from alicia_d_sdk.hardware.product_identity import get_product_identity, product_has_gripper
 from alicia_d_sdk.hardware import ServoDriver
 import robocore as rc
 from synriard import get_model_path
@@ -192,9 +192,11 @@ class SynriaRobotAPI:
         """
         # time.sleep(0.1)
         home_joints = [0.0] * 6
+        info = getattr(getattr(getattr(self, 'servo_driver', None), 'serial_comm', None),
+                       'version_info', None) or {}
         self.set_robot_state(
             target_joints=home_joints,
-            gripper_value=1000,
+            gripper_value=1000 if product_has_gripper(info.get('serial_number')) else None,
             speed_deg_s=speed_deg_s,
             gripper_speed_deg_s=gripper_speed_deg_s,
             wait_for_completion=True
@@ -285,12 +287,11 @@ class SynriaRobotAPI:
                             break
                     time.sleep(0.05)
 
-                # If we didn't verify position but command was sent, still consider success
+                # 等待请求必须有有效反馈，发送成功不能代替到位确认。
                 if not gripper_reached:
                     final_check = self.get_robot_state("gripper")
                     if final_check is None:
-                        # State unavailable, but command was sent
-                        gripper_result = True
+                        gripper_result = False
                     else:
                         # Check one more time with tolerance
                         gripper_result = abs(final_check - gripper_value) <= gripper_tolerance
@@ -919,13 +920,26 @@ class SynriaRobotAPI:
             logger.debug("No joint target specified, skip joint waiting.")
             return True
 
+        try:
+            if len(target_joints) != 6 or not np.all(np.isfinite(target_joints)):
+                return False
+        except (TypeError, ValueError):
+            return False
+
         start_time = time.time()
         # logger.info(f"{log_prefix}...")
 
         while time.time() - start_time < timeout:
             current_joints = self.get_robot_state("joint")
             if current_joints is not None:
-                if all(abs(a - b) <= tolerance for a, b in zip(current_joints, target_joints)):
+                try:
+                    reached = (len(current_joints) == 6
+                               and np.all(np.isfinite(current_joints))
+                               and all(abs(a - b) <= tolerance
+                                       for a, b in zip(current_joints, target_joints)))
+                except (TypeError, ValueError):
+                    reached = False
+                if reached:
                     # logger.info("Reached target position")
                     return True
         logger.warning("Timeout waiting for joints to reach target")

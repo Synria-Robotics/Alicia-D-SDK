@@ -27,6 +27,8 @@ from robocore.utils.beauty_logger import beauty_print
 from robocore.utils.backend import to_numpy
 
 from alicia_d_sdk.utils.trajectory_utils import (
+    _demo_has_gripper,
+    _wait_for_replay_target,
     handle_manual_record_mode,
     handle_load_file_mode,
     prompt_num_waypoints,
@@ -142,6 +144,10 @@ def main(args):
             robot.disconnect()
             return
 
+        # 非ADF的第七值是被动握把，不能作为轨迹执行目标。
+        if not _demo_has_gripper(robot):
+            gripper_waypoints = None
+
         # Display waypoints
         display_joint_waypoints(waypoints, gripper_waypoints)
 
@@ -188,13 +194,22 @@ def main(args):
             use_timing=True
         )
 
-        executor.execute(
+        exec_result = executor.execute(
             joint_angles=to_numpy(trajectory['q']),
             trajectory_times=to_numpy(trajectory['t']),
             gripper_values=gripper_trajectory,
             initial_tolerance=0.1,
+            on_failure=lambda _index, _message: False,
         )
 
+        if not exec_result.get('success', False):
+            beauty_print("Trajectory command failed; stopped sending targets", type="error")
+            return
+        final_gripper = int(gripper_trajectory[-1]) if gripper_trajectory is not None else None
+        if not _wait_for_replay_target(robot, to_numpy(trajectory['q'])[-1], final_gripper,
+                                       tolerance=0.5, timeout=args.timeout):
+            beauty_print("Final target not confirmed; trajectory incomplete", type="error")
+            return
         beauty_print("Trajectory execution completed", type="success")
 
     except KeyboardInterrupt:
