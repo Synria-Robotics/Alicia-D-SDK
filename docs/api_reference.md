@@ -43,6 +43,23 @@ robot = create_robot()
 - `is_connected()`  
   检查机械臂是否连接
 
+#### 机械臂角色（新增只读接口）：
+
+- `get_robot_role(timeout=1.0) -> Dict`
+
+  同时返回`declared_role`（序列号声明）和`confirmed_role`（固件启动链路核验）；值为`leader`示教臂、`follower`操作臂或`unknown`未确认。相同方法也可在`robot.servo_driver`调用。
+
+  `query_status`为`ok`才表示收到有效匹配响应；`confirmation_reason`分别说明`matched`、`not_initialized`、`unknown_product`、`topology_mismatch`或`unsupported_product`。查询成功但角色为`unknown`不等于通信失败。`expected_servo_mask`／`startup_servo_mask`表示产品预期与启动实际ID位图，不是实时在线状态。
+
+  功能用于更新后的>=6.2.0固件；低版本显式调用返回`version_unsupported`且不发新命令，00号低版本仍走原流程。身份未确认、读取线程未停、超时、坏帧与串口异常分别返回`identity_unconfirmed`、`reader_busy`、`timeout`、`protocol_error`、`transport_error`；不把声明角色填成实际确认。超时必须为有限正数，否则抛`ValueError`。
+
+  新接口只查询，不重新探测舵机，不修改模式、出力、目标、角色或旧`robot_type`缓存。它会独占查询接收并暂停／恢复原后台读取；调用者应在明确的查询阶段使用，不加入高频控制循环。连接与普通发送不会自动调用它。
+
+```python
+roles = robot.get_robot_role()
+print(roles['declared_role'], roles['confirmed_role'], roles['query_status'])
+```
+
 #### 运动控制：
 - `set_home(speed_deg_s=10, gripper_speed_deg_s=483.4)`  
   移动机械臂到初始位置。仅已确认的ADF操作臂同时请求夹爪张开到1000；非ADF不生成夹爪目标，使用已有身份快照，不新增查询。
@@ -256,6 +273,8 @@ robot = create_robot()
 - `disconnect()`  
   断开机械臂硬件连接并停止状态更新线程
 
+新增`get_robot_role(timeout=1.0)`与高层同名方法返回相同角色字典，见上文角色接口。
+
 #### 信息获取：
 - `acquire_info(info_type: str, wait: bool = False, timeout: float = 2.0, retry_interval: float = 0.2) -> bool`  
   向机械臂硬件请求信息。支持的 `info_type` 值：
@@ -338,6 +357,18 @@ robot = create_robot()
 写事务即使被固件拒绝也可能返回字典；只有completed=True（result=0且phase=0）确认目标已应用，不表示机械到位。发送失败或超时返回None，不代表板端请求已撤销或输出归零。参数或帧非法抛ValueError，传输异常可能向调用者传播；故障恢复使用上文列出的业务结果。
 
 物理模式、电流来源与力矩开关分别控制。使用实测电流前检查valid和sample_age_ms；电流尚未标定为关节力矩或外力。清理接收缓存不能严格关联迟到响应，采样年龄也不包含主机传输积压。
+
+#### UR安装构型：
+
+- `get_ur_wrist_mount(timeout=1.0) -> Dict`
+
+  在已连接的`robot.servo_driver`上显式调用。返回`active_mount`（本次生效）、`saved_mount`（Flash保存）、`raw_saved_flag`及`reboot_required`；先检查`completed`和`result_name`。UR产品中`current`为标准UR，`flipped180`为异型UR；不表示自动识别机械安装。
+
+- `set_ur_wrist_mount(mount, timeout=5.0) -> Dict`
+
+  单次永久保存，重启后生效。UR保存限ADUT／ADLU且需满足板端六轴力控、POSITION失能及就绪条件；ADUS／ADUX普通UR不开放保存。调用者应先核验状态并确认操作，保存后查询回读；超时不自动重发，不代表Flash未改变。
+
+以上是已有`ServoDriver`方法，高层`SynriaRobotAPI`不新增同名包装。构型事务独占串口，暂停并恢复后台读取且清理接收缓存；适用于显式一次性操作，不放入高频目标发送或状态刷新循环。入口示例：`python examples/17_demo_ur_mount.py`；显式保存加`--set-mount current|flipped180`。设备不支持查询时报告失败。
 
 #### HLS原生位置：
 

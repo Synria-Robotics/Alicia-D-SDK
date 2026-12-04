@@ -92,7 +92,8 @@
 │   ├── 12_utmostFPS.py                     # 最大帧率测试
 │   ├── 13_demo_gravity_compensation.py     # 重力补偿
 │   ├── 14_demo_current_control.py          # 电流控制
-│   └── 16_demo_fault_recovery.py           # J1故障恢复
+│   ├── 16_demo_fault_recovery.py           # J1故障恢复
+│   └── 17_demo_ur_mount.py                # UR构型查询与保存
 ```
 
 ## 安装

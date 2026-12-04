@@ -31,6 +31,20 @@ def main(args):
                 f"Firmware Version = {robot_version.get('firmware_version')}"
             )
         
+        # 6.2.0起显式读取启动角色；低版本保留原流程，不发送新协议。
+        if robot_version:
+            parts = str(robot_version.get('firmware_version', '')).split('.')
+            if len(parts) == 3 and all(part.isdigit() for part in parts) and tuple(map(int, parts)) >= (6, 2, 0):
+                role = robot.get_robot_role()
+                names = {'leader': 'Leader', 'follower': 'Follower', 'unknown': 'Unknown'}
+                logger.info(f"Declared role: {names[role['declared_role']]}")
+                logger.info(f"Firmware-confirmed role: {names[role['confirmed_role']]}")
+                if role['query_status'] != 'ok':
+                    logger.warning(f"角色查询未确认：{role['query_status']}，{role.get('error', '')}")
+                elif role['confirmed_role'] == 'unknown':
+                    logger.warning(f"启动角色未确认：{role['confirmation_reason']}，"
+                                   f"预期位图={role['expected_servo_mask']:#05x}，实际位图={role['startup_servo_mask']:#05x}")
+
         gripper_type = robot.get_robot_state("gripper_type")
         if gripper_type:
             logger.info(f"Gripper type: {gripper_type}")

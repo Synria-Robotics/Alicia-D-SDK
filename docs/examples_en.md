@@ -25,7 +25,8 @@ examples/
 ├── 12_utmostFPS.py                      # Maximum FPS test
 ├── 13_demo_gravity_compensation.py      # Gravity compensation
 ├── 14_demo_current_control.py           # Current control
-└── 16_demo_fault_recovery.py            # J1 fault recovery
+├── 16_demo_fault_recovery.py            # J1 fault recovery
+└── 17_demo_ur_mount.py                  # UR mounting query and save
 ```
 
 ## 📜 Example List
@@ -34,6 +35,8 @@ examples/
 **Read Robot Firmware Version**
 - Always run this script first to detect firmware version before use
 - Uses `get_robot_state("version")` to get version information
+- On firmware >=6.2.0, directly calls the new `get_robot_role()` and displays both declared and firmware startup-confirmed roles, including query status or confirmation reason when unknown
+- Older firmware retains the original behavior without a new role query; role, force capability, and gripper capability remain separate
 - Uses `get_robot_state("gripper_type")` to get gripper type
 - If timeout or no version output is displayed, baud rate may need adjustment
 
@@ -499,6 +502,29 @@ Request J1 fault-isolation recovery, or read its current state.
 python 16_demo_fault_recovery.py --status
 python 16_demo_fault_recovery.py
 ```
+
+---
+
+### 17. `17_demo_ur_mount.py`
+
+UR teaching-arm mounting configuration: query by default; save only with an explicit argument.
+
+- `current`: standard UR; `flipped180`: alternate UR, with the wrist rotated 180 degrees around the J3-to-J4 line.
+- Displays active and saved configurations separately, with a restart notice when they differ.
+- ADUT/ADLU force variants can save once after manual confirmation in disabled POSITION, with six-axis capability ready and no fault; readback verifies the result.
+- ADUS/ADUX ordinary UR products currently have only the standard configuration and cannot save. HLS supports read-only queries; unsupported devices report failure rather than inventing a result.
+- Non-UR and unknown identities send no mounting request. The tool does not move, calibrate, change mode, disable outputs, or restart the arm.
+- Leave `--port` empty for discovery. `--dry-run` previews without connecting. `--output` selects a new JSON report; the default is under `outputs/mount/`.
+
+```bash
+python 17_demo_ur_mount.py
+python 17_demo_ur_mount.py --port COM154
+python 17_demo_ur_mount.py --set-mount flipped180
+python 17_demo_ur_mount.py --set-mount current
+python 17_demo_ur_mount.py --set-mount flipped180 --dry-run
+```
+
+Support the arm, stop compensation, and confirm disabled POSITION before saving. Restart for the saved configuration to take effect. Failed or timed-out saves are never retried automatically. Demo 13 retains its existing `--get-mount` / `--set-mount` options.
 
 ---
 

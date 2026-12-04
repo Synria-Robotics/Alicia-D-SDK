@@ -1,6 +1,6 @@
 ## @file
 ## @brief 安装构型的只读查询和确认后单次永久保存。
-"""Explicit one-shot mounting configuration for demo 15; no GUI or motor commands."""
+"""13／17号共用的安装构型查询与单次保存流程。"""
 from datetime import datetime, timezone
 import json
 from pathlib import Path
@@ -8,9 +8,12 @@ from pathlib import Path
 from .demo_connection import open_demo_driver
 from .demo_outputs import default_output_path
 from alicia_d_sdk.hardware.mount_configuration import require_supported_mount
+from alicia_d_sdk.hardware.product_identity import get_product_identity
 
 ## @brief 安装构型的终端显示名称。
 LABELS = {'current': '当前安装构型', 'flipped180': '第3→4连线轴翻转180°构型'}
+## @brief 仅用于已确认UR产品的安装构型名称。
+UR_LABELS = {'current': '标准UR', 'flipped180': '异型UR'}
 
 
 def require_save_ready(status):
@@ -39,11 +42,12 @@ def require_save_ready(status):
                            '。请先停止补偿、返回POSITION并失能；本工具不自动关闭输出，未发送保存')
 
 
-def run_mount_configuration(args, *, factory=open_demo_driver, prompt=None):
+def run_mount_configuration(args, *, factory=open_demo_driver, prompt=None, ur_only=False):
     """@brief 只读查询或经人工确认后保存一次安装构型，不自动改变出力。
     @param args 入口已解析参数或协议规定的参数载荷，结构由本函数所属接口定义。
     @param factory 已验证驱动或业务对象的创建工厂；不应隐式换到其它设备。
     @param prompt 向操作者获取本次明确确认的输入函数。
+    @param ur_only 是否仅接受已确认的UR产品；默认保留共用入口的构型范围。
     @return 操作退出码；成功为0，未确认保存或查询失败时保留对应失败码。
     @exception RuntimeError 当前接口的输入、状态或执行条件不满足时抛出；不据异常自动重放控制。
     """
@@ -62,14 +66,26 @@ def run_mount_configuration(args, *, factory=open_demo_driver, prompt=None):
     with Path(output).open('x', encoding='utf-8') as stream:
         try:
             driver = factory(args.port)
+            info = getattr(driver.serial_comm, 'version_info', None) or {}
+            product = get_product_identity(info.get('serial_number'))
+            report['serial_number'] = info.get('serial_number')
+            if ur_only and (product is None or product.configuration != 'UR'):
+                raise RuntimeError('本入口仅支持已确认的UR产品（ADUS/ADUX/ADUT/ADLU），未发送构型请求')
+            labels = UR_LABELS if product is not None and product.configuration == 'UR' else LABELS
             if requested is not None:
                 require_supported_mount(driver, requested)
             report['firmware'] = getattr(driver, 'demo_firmware_info', None)
             initial = driver.get_ur_wrist_mount()
             report['initial_status'] = initial
             if not initial['completed']:
+                if initial['result_name'] == 'UNSUPPORTED':
+                    raise RuntimeError('设备不支持安装构型查询（UNSUPPORTED），未取得生效及已保存构型')
                 raise RuntimeError(f'构型查询失败：{initial}')
-            print(f"本次生效：{LABELS[initial['active_mount']]}；已保存：{LABELS[initial['saved_mount']]}")
+            print(f"本次生效：{labels[initial['active_mount']]}；已保存：{labels[initial['saved_mount']]}")
+            if (product is not None and product.configuration == 'UR' and product.edition != 'force'
+                    and 'flipped180' in (initial['active_mount'], initial['saved_mount'])):
+                report['configuration_warning'] = '普通UR目前仅提供标准构型；设备返回异型UR配置，请核对设备身份与配置。'
+                print(report['configuration_warning'])
             if initial['reboot_required']:
                 print('已保存构型与本次运行不同，需重新上电后生效。')
             if requested is None:
@@ -77,7 +93,7 @@ def run_mount_configuration(args, *, factory=open_demo_driver, prompt=None):
             else:
                 report['initial_force_status'] = driver.get_force_status()
                 require_save_ready(report['initial_force_status'])
-                print(f'即将永久保存：{LABELS[requested]}。请保持POSITION失能和可靠支撑；'
+                print(f'即将永久保存：{labels[requested]}。请保持POSITION失能和可靠支撑；'
                       '本操作不移动关节、不调零，重启后生效。')
                 if prompt('按Enter保存一次，其他输入取消：').strip():
                     report['outcome'] = 'cancelled'

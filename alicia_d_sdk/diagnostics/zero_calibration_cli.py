@@ -167,7 +167,7 @@ class ZeroCalibrationSession:
                     logger.info(f"J{axis}：型号 {model[0]} / {model[1]}")
                 logger.info("六轴主型号均为10，次型号逐轴留档，使用力控调零。")
         if getattr(self.args, 'hls_only', True) and route != 'hls':
-            raise RuntimeError('标准舵机请使用02号调零；17号仅保留力控兼容入口')
+            raise RuntimeError('当前会话仅允许力控调零；标准舵机请使用02号统一调零')
         if route == 'hls':
             status = self.driver.hls_zero_calibration_status(timeout=self.args.read_timeout)
             self._detail('initial_status', status)

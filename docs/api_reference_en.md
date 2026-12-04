@@ -43,6 +43,23 @@ robot = create_robot()
 - `is_connected()`  
   Check if the robot is connected
 
+#### Robot Role (new read-only interface):
+
+- `get_robot_role(timeout=1.0) -> Dict`
+
+  Returns `declared_role` from the serial-number product mapping and `confirmed_role` from firmware startup topology verification. Values are `leader` (teaching arm), `follower` (operating arm), or `unknown`. The same method is available on `robot.servo_driver`.
+
+  `query_status=ok` means a valid matching response was received. `confirmation_reason` is `matched`, `not_initialized`, `unknown_product`, `topology_mismatch`, or `unsupported_product`. A successful query may still report an unknown role. `expected_servo_mask` and `startup_servo_mask` describe expected and observed startup IDs, not live bus health.
+
+  Requires the updated >=6.2.0 firmware. Explicit calls on older firmware return `version_unsupported` without sending the new command; demo 00 retains its old flow on older firmware. Unconfirmed identity, an unstopped reader, timeout, malformed replies, and transport failures report `identity_unconfirmed`, `reader_busy`, `timeout`, `protocol_error`, and `transport_error`. No declared role is substituted for firmware confirmation. A non-finite or non-positive timeout raises `ValueError`.
+
+  Does not probe servos again or change mode, output, targets, role, or the existing `robot_type` cache. It owns the query transaction and pauses/restores the original reader. Call explicitly outside high-frequency control loops; connection and ordinary sending never call it automatically.
+
+```python
+roles = robot.get_robot_role()
+print(roles['declared_role'], roles['confirmed_role'], roles['query_status'])
+```
+
 #### Motion Control:
 - `set_home(speed_deg_s=10, gripper_speed_deg_s=483.4)`  
   Move the robot to the initial position. Only a confirmed ADF arm also receives a gripper-open target of 1000. Non-ADF arms receive no generated gripper target; identity comes from the existing connection snapshot without an extra query.
@@ -254,6 +271,8 @@ Access the driver through `robot.servo_driver` for serial communication, feedbac
 
   Close the connection and stop the feedback thread.
 
+The new `get_robot_role(timeout=1.0)` returns the same role dictionary as the high-level method documented above.
+
 #### Information Requests:
 
 - `acquire_info(info_type, wait=False, timeout=2.0, retry_interval=0.2) -> bool`
@@ -331,6 +350,18 @@ These driver methods require firmware supporting the corresponding interfaces.
 Mutation transactions return a dictionary even when the firmware refuses a request. Only completed=True (result=0 and phase=0) confirms application, not arrival. Send failure or timeout returns None; this does not cancel an accepted request or confirm zero output. Invalid arguments or frames raise ValueError; transport exceptions may propagate. Fault recovery uses its explicit business result described above.
 
 Mode, current source and torque enable are independent. Validate measured-current valid flags and sample_age_ms; current is not calibrated joint torque or external force. Clearing buffered responses cannot strictly associate a late response, and sample age excludes host transport backlog.
+
+#### UR Mounting Configuration:
+
+- `get_ur_wrist_mount(timeout=1.0) -> Dict`
+
+  Call explicitly on the connected `robot.servo_driver`. Returns `active_mount` (this boot), `saved_mount` (Flash), `raw_saved_flag`, and `reboot_required`; check `completed` and `result_name` first. For UR products, `current` means standard UR and `flipped180` means alternate UR. This reads configuration rather than detecting physical installation.
+
+- `set_ur_wrist_mount(mount, timeout=5.0) -> Dict`
+
+  Saves once for the next restart. UR saving requires ADUT/ADLU plus actual six-axis force capability, disabled POSITION, and board readiness. Ordinary ADUS/ADUX cannot save. Check state and confirm the operation before calling, then query readback. A timeout never triggers an automatic retry and does not prove Flash was unchanged.
+
+These are existing `ServoDriver` methods; no same-name wrapper is added to `SynriaRobotAPI`. The transaction owns the serial connection, pauses and restores the reader, and clears received input. Use it explicitly once, outside high-frequency target sending or state polling. Demo: `python examples/17_demo_ur_mount.py`; add `--set-mount current|flipped180` to save. Unsupported queries report failure.
 
 #### HLS Native Position:
 

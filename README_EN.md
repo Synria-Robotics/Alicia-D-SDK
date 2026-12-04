@@ -95,7 +95,8 @@ The **Alicia-D SDK** is a Python toolkit for controlling the "Alicia-D" series o
 │   ├── 12_utmostFPS.py                     # Maximum FPS test
 │   ├── 13_demo_gravity_compensation.py     # Gravity compensation
 │   ├── 14_demo_current_control.py          # Current control
-│   └── 16_demo_fault_recovery.py           # J1 fault recovery
+│   ├── 16_demo_fault_recovery.py           # J1 fault recovery
+│   └── 17_demo_ur_mount.py                # UR mounting query and save
 ```
 
 ## Installation

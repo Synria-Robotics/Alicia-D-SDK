@@ -113,6 +113,13 @@ class SynriaRobotAPI:
 
     # ==================== Get Robot Information ====================
 
+    def get_robot_role(self, timeout: float = 1.0) -> Dict:
+        """@brief 显式查询声明与固件确认角色，不改写旧robot_type缓存。
+        @param timeout 角色响应等待秒数，不包括后台读取停止时间。
+        @return 与ServoDriver同名方法一致的角色和查询状态字典。
+        """
+        return self.servo_driver.get_robot_role(timeout=timeout)
+
     def get_robot_state(self, info_type: str = "joint_gripper", timeout: float = 1.0, cache: bool = True) -> Optional[Union[JointState, Dict, List[float], str, float]]:
         """
         Unified API to get robot state information.

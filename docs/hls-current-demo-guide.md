@@ -30,6 +30,14 @@ python examples/14_demo_current_control.py
 
 ### 安装构型
 
+独立入口17号默认只查询，显式`--set-mount`才保存。UR显示`current＝标准UR`、`flipped180＝异型UR`；分别显示本次生效、已保存及待重新上电状态。ADUS／ADUX普通UR目前均为标准构型，不开放保存；不支持查询的设备明确报告失败。UR标签只用于已确认的UR产品，ALOHA／ARX保留通用安装构型名称。13号原有参数继续可用。
+
+```bash
+python examples/17_demo_ur_mount.py
+python examples/17_demo_ur_mount.py --set-mount flipped180
+python examples/17_demo_ur_mount.py --set-mount current --dry-run
+```
+
 `--get-mount`只读查询当前生效与已保存的构型。使用`--set-mount current`或`--set-mount flipped180`时，先托稳整臂、停止补偿并确认POSITION失能，再按提示保存，重启后生效。flipped180保存要求ADUT/ADLU力控身份。ADWT/ADLW、ADLT及实际检测为力控的ADLS/ADLX仅支持保存current。非力控产品不保存补偿安装标志，只读查询仍保留。翻转配置表示机械安装变化，不是把关节角度加180°，也不会执行调零。保存只发送一次并核验回读；超时后先查询，不重复保存。生效构型与已保存构型不一致时，窗口禁止启动补偿并提示重新上电。
 
 ```bash

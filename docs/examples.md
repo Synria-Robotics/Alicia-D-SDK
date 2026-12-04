@@ -25,7 +25,8 @@ examples/
 ├── 12_utmostFPS.py                      # 最大帧率测试
 ├── 13_demo_gravity_compensation.py      # 重力补偿
 ├── 14_demo_current_control.py           # 电流控制
-└── 16_demo_fault_recovery.py            # J1故障恢复
+├── 16_demo_fault_recovery.py            # J1故障恢复
+└── 17_demo_ur_mount.py                  # UR构型查询与保存
 ```
 
 ## 📜 例程列表
@@ -34,6 +35,8 @@ examples/
 **读取机械臂固件版本号**
 - 在使用前务必先运行此脚本检测固件版本
 - 使用 `get_robot_state("version")` 获取版本信息
+- 固件>=6.2.0时直接调用新增`get_robot_role()`，显示产品声明角色与固件启动核验角色；未确认时显示查询状态或原因
+- 低版本保留原行为，不发送新角色查询；角色与力控能力、夹爪能力分别判断
 - 使用 `get_robot_state("gripper_type")` 获取夹爪类型
 - 如果显示超时或没有版本号输出，可能需要调整波特率
 
@@ -499,6 +502,29 @@ python 14_demo_current_control.py --dry-run
 python 16_demo_fault_recovery.py --status
 python 16_demo_fault_recovery.py
 ```
+
+---
+
+### 17. `17_demo_ur_mount.py`
+
+UR示教臂安装构型：默认只查询，显式参数才修改并保存。
+
+- `current`：标准UR；`flipped180`：异型UR（腕部绕第3→4关节连线翻转180°）。
+- 分别显示本次生效与已保存构型，二者不同时提示重新上电生效。
+- ADUT／ADLU力控款可在POSITION失能、六轴能力就绪且无故障时，经人工确认保存一次并回读。
+- ADUS／ADUX普通UR目前均为标准构型，不开放保存。HLS可只读查询；设备不支持协议时明确报不支持，不推定读取成功。
+- 非UR或未知身份不发送构型请求；本工具不移动、调零、切换模式、关闭出力或重启。
+- `--port`留空自动发现；`--dry-run`仅预览，不连接；`--output`指定新的JSON记录路径，默认放`outputs/mount/`。
+
+```bash
+python 17_demo_ur_mount.py
+python 17_demo_ur_mount.py --port COM154
+python 17_demo_ur_mount.py --set-mount flipped180
+python 17_demo_ur_mount.py --set-mount current
+python 17_demo_ur_mount.py --set-mount flipped180 --dry-run
+```
+
+保存前请先自行托稳、停止补偿并确认POSITION失能。保存后重新上电才生效；失败或超时不自动重发保存。13号原有`--get-mount`／`--set-mount`仍可用。
 
 ---
 
