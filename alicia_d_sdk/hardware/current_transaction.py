@@ -4,6 +4,7 @@
 import math
 import time
 from . import force_protocol, hold_protocol
+from .product_identity import require_product_request
 
 
 class TraceRecordingError(RuntimeError):
@@ -44,6 +45,8 @@ class CurrentTransaction:
             raise ValueError("timeout must be positive")
         if trace is not None and not callable(trace):
             raise ValueError("trace must be callable")
+        info = getattr(self.serial_comm, 'version_info', None) or {}
+        require_product_request(info.get('serial_number'), outgoing)
         trace_errors = []
 
         def record(direction, frame):

@@ -18,6 +18,7 @@ from datetime import datetime
 # from PyCRC.CRC32 import CRC32
 import getpass
 from alicia_d_sdk.utils.logger import logger
+from .product_identity import require_product_request
 READ_LENGTH = 50
 DEFAULT_LENGTH = 6
 
@@ -132,6 +133,12 @@ class SerialComm:
                         return False
 
                 # Convert to byte array
+                info = getattr(self, 'version_info', None) or {}
+                try:
+                    require_product_request(info.get('serial_number'), data)
+                except ValueError as error:
+                    logger.warning(str(error))
+                    return False
                 data_bytes = bytes(data)
                 # self._hex_print("data_bytes", data_bytes)
                 # Write data

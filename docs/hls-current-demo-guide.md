@@ -30,7 +30,7 @@ python examples/14_demo_current_control.py
 
 ### 安装构型
 
-`--get-mount`只读查询当前生效与已保存的构型。使用`--set-mount current`或`--set-mount flipped180`时，先托稳整臂、停止补偿并确认POSITION失能，再按提示保存，重启后生效。可用组合由产品与固件决定，不应将UR的翻转构型用于其他产品。翻转配置表示机械安装变化，不是把关节角度加180°，也不会执行调零。保存只发送一次并核验回读；超时后先查询，不重复保存。生效构型与已保存构型不一致时，窗口禁止启动补偿并提示重新上电。
+`--get-mount`只读查询当前生效与已保存的构型。使用`--set-mount current`或`--set-mount flipped180`时，先托稳整臂、停止补偿并确认POSITION失能，再按提示保存，重启后生效。flipped180保存要求ADUT/ADLU力控身份。ADWT/ADLW、ADLT及实际检测为力控的ADLS/ADLX仅支持保存current。非力控产品不保存补偿安装标志，只读查询仍保留。翻转配置表示机械安装变化，不是把关节角度加180°，也不会执行调零。保存只发送一次并核验回读；超时后先查询，不重复保存。生效构型与已保存构型不一致时，窗口禁止启动补偿并提示重新上电。
 
 ```bash
 python examples/13_demo_gravity_compensation.py --get-mount
@@ -86,3 +86,5 @@ python examples/14_demo_current_control.py --csv outputs/current/run.csv --outpu
 - 可接收的退出信号进入同一确认流程；强制结束进程或断电无法保证执行软件停止。
 
 完整参数见[示例说明](examples.md)，API语义见[API参考](api_reference.md)。
+
+力控写入适用于ADLT、ADUT/ADWT及别名ADLU/ADLW，以及完整六轴HLS的ADLS/ADLX。ADLT使用ALOHA/current；SDK允许ALOHA候选提交请求，固件依据实际六轴能力和运行状态返回成功或拒绝；普通位置、速度及调零按实际舵机协议处理。

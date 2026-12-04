@@ -16,6 +16,7 @@ Features:
 import alicia_d_sdk
 import time
 from alicia_d_sdk.utils.logger import logger
+from alicia_d_sdk.hardware.product_identity import get_product_identity
 
 def main(args):
     """Gripper control demonstration for a confirmed ADF follower arm."""
@@ -25,15 +26,15 @@ def main(args):
         raise SystemExit(1)
     
     try:
-        # 示教臂的握把不是夹爪执行器；身份确认后才允许进入夹爪演示。
+        # 仅ADF前缀的操作臂具备夹爪；系列和角色不能代替执行器能力判断。
         version = robot.get_robot_state("version")
         serial_number = (version or {}).get("serial_number", "")
         serial_number = serial_number if isinstance(serial_number, str) else ""
-        if serial_number.startswith("ADL"):
-            logger.warning("ADL示教臂使用握把，不支持夹爪控制，已跳过演示。")
-            return
         if not serial_number.startswith("ADF"):
-            logger.warning("无法确认是ADF操作臂，已跳过夹爪控制。")
+            logger.warning("仅ADF操作臂支持夹爪控制，当前型号已跳过演示。")
+            return
+        if get_product_identity(serial_number) is None:
+            logger.warning("无法确认ADF操作臂型号，已跳过夹爪控制。")
             return
 
         # Read and print initial gripper value (0-1000)

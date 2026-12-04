@@ -7,6 +7,7 @@ from pathlib import Path
 
 from .demo_connection import open_demo_driver
 from .demo_outputs import default_output_path
+from alicia_d_sdk.hardware.mount_configuration import require_supported_mount
 
 ## @brief 安装构型的终端显示名称。
 LABELS = {'current': '当前安装构型', 'flipped180': '第3→4连线轴翻转180°构型'}
@@ -61,6 +62,8 @@ def run_mount_configuration(args, *, factory=open_demo_driver, prompt=None):
     with Path(output).open('x', encoding='utf-8') as stream:
         try:
             driver = factory(args.port)
+            if requested is not None:
+                require_supported_mount(driver, requested)
             report['firmware'] = getattr(driver, 'demo_firmware_info', None)
             initial = driver.get_ur_wrist_mount()
             report['initial_status'] = initial

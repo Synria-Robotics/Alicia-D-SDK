@@ -778,6 +778,9 @@ class ServoDriver:
     def _gravity_compensation_transaction(self,
                                           action: int,
                                           timeout: float) -> Optional[Dict]:
+        from .product_identity import require_product_request
+        info = getattr(self.serial_comm, 'version_info', None) or {}
+        require_product_request(info.get('serial_number'), self._build_gravity_compensation_frame(action))
         with self._force_transaction_lock:
             if not math.isfinite(timeout) or timeout <= 0:
                 raise ValueError("timeout must be positive")

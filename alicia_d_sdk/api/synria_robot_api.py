@@ -20,6 +20,7 @@ Responsibilities:
 from alicia_d_sdk.utils import precise_sleep
 from alicia_d_sdk.utils import logger
 from alicia_d_sdk.hardware.data_parser import JointState
+from alicia_d_sdk.hardware.product_identity import get_product_identity
 from alicia_d_sdk.hardware import ServoDriver
 import robocore as rc
 from synriard import get_model_path
@@ -948,12 +949,9 @@ class SynriaRobotAPI:
         if version is None:
             return None
 
-        serial_number = version.get("serial_number")
-        # ADFS for follower, ADLS for leader
-        if serial_number.startswith("ADF"):
-            self.robot_type = "follower"
-        elif serial_number.startswith("ADL"):
-            self.robot_type = "leader"
+        product = get_product_identity(version.get("serial_number"))
+        if product is not None and product.series == "Alicia-D":
+            self.robot_type = product.role
 
         return self.robot_type
 

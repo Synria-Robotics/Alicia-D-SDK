@@ -121,7 +121,7 @@ python 03_demo_read_state.py --single
 
 ### 4. `04_demo_move_gripper.py`
 Gripper control: Control gripper to open or close to specified angle. Gripper value range is 0-1000 (0 is fully closed, 1000 is fully open).
-Only confirmed ADF follower arms execute the sequence. ADL leader handles and unknown identities exit with a message before any gripper target is sent.
+Confirmed ADFS/ADFX follower arms execute the sequence. All recognized D-series leader arms and unknown identities exit with a message before any gripper target is sent.
 
 **Parameters:**
 - `--port`: Serial port (optional)

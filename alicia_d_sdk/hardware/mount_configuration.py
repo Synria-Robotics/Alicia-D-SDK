@@ -6,6 +6,7 @@ import struct
 import time
 
 from .force_protocol import frame, payload
+from .product_identity import get_product_identity
 
 ## @brief 永久保存的固定腕部翻转构型标志值。
 FLIPPED_FLAG = 0x55524631
@@ -47,6 +48,18 @@ def status(data):
                 reboot_required=active != saved, completed=result == 0)
 
 
+def require_supported_mount(driver, mount):
+    """@brief 保存前核验已连接产品身份与安装权限，硬件状态继续由板端检查。
+    @param driver 本次已验证设备驱动。
+    @param mount 待保存的current或flipped180。
+    @return 无返回值；身份未知或产品不支持时抛出ValueError。
+    """
+    info = getattr(driver.serial_comm, 'version_info', None) or {}
+    product = get_product_identity(info.get('serial_number'))
+    if product is None or not product.supports_mount(mount):
+        raise ValueError('产品身份未确认或不支持该安装构型；ALOHA需实际力控能力，翻转仅支持ADUT/ADLU')
+
+
 def exchange(driver, *, mount=None, timeout=1., clock=time.monotonic, sleep=time.sleep):
     """@brief 独占串口执行当前协议事务并等待匹配响应。
     @param driver 本会话独占的已验证设备驱动，连接所有权遵循该阶段的约定。
@@ -62,6 +75,8 @@ def exchange(driver, *, mount=None, timeout=1., clock=time.monotonic, sleep=time
         raise ValueError('timeout must be finite and positive')
     if mount is not None and mount not in MOUNTS:
         raise ValueError('mount must be current or flipped180')
+    if mount is not None:
+        require_supported_mount(driver, mount)
     action, nonce = int(mount is not None), secrets.randbits(32)
     with driver._force_transaction_lock:
         running = driver.is_update_thread_running()

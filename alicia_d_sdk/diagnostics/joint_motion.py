@@ -3,6 +3,8 @@
 """普通运动不使用标定配置、补采电流门槛或静止采样。"""
 import math
 
+from alicia_d_sdk.hardware.product_identity import get_product_identity
+
 
 def inspect_position_motion(driver):
     """@brief 对支持状态查询的示教臂只读检查普通位置运动条件。
@@ -10,7 +12,8 @@ def inspect_position_motion(driver):
     @return 无返回值；不满足条件时抛出RuntimeError，不发控制命令。
     """
     info = getattr(driver.serial_comm, 'version_info', None) or {}
-    if str(info.get('serial_number', ''))[:3] != 'ADL':
+    product = get_product_identity(info.get('serial_number'))
+    if product is None or product.series != 'Alicia-D' or product.role != 'leader':
         return
     version = str(info.get('firmware_version', '')).split('.')
     if len(version) != 3 or not all(p.isdigit() for p in version):

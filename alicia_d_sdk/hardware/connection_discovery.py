@@ -11,6 +11,7 @@ import serial
 from serial.tools import list_ports
 
 from alicia_d_sdk.utils.logger import logger
+from .product_identity import get_product_identity
 
 
 class ConnectionDiscoveryError(ConnectionError):
@@ -129,8 +130,9 @@ def probe_identity(link, timeout, *, clock=time.monotonic, sleep=time.sleep):
                 product = payload[:16].decode('ascii').rstrip('\x00 ')
             except UnicodeDecodeError as error:
                 raise ValueError('版本响应产品标识不是ASCII') from error
-            # ADF/ADL分别为D系列操作臂/示教臂，兼容S/U等制造后缀。
-            if not re.fullmatch(r'AD[FL][A-Za-z0-9]+', product):
+            identity = get_product_identity(product)
+            if (identity is None or identity.series != 'Alicia-D'
+                    or not re.fullmatch(r'[A-Za-z0-9]+', product)):
                 raise ValueError(f'不是D系列机械臂（产品标识 {product!r}）')
             hardware, firmware = struct.unpack_from('<II', payload, 16)
             return dict(type='version_data', serial_number=product,
