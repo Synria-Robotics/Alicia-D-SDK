@@ -55,10 +55,11 @@ def decode(data):
                 expected_servo_mask=expected, startup_servo_mask=observed)
 
 
-def exchange(driver, timeout=1.0):
+def exchange(driver, timeout=1.0, *, verify_declared_role=True):
     """@brief 显式查询启动角色，低版本不发送新命令，后台读取结束后再独占接收。
     @param driver 已连接且握手身份已确认的ServoDriver。
     @param timeout 等待角色响应上限，单位秒，不包括停止既有读取线程的时间。
+    @param verify_declared_role 默认核对旧产品角色映射；固件匹配只读查询可显式关闭此映射核对。
     @return 分别包含声明角色、确认角色、查询状态与核验原因的字典。
     @exception ValueError 超时不是有限正数。
     """
@@ -72,7 +73,7 @@ def exchange(driver, timeout=1.0):
                   confirmation_reason='not_queried', declared_source='serial_number',
                   confirmed_source='firmware_startup', expected_servo_mask=None, startup_servo_mask=None)
     parts = str(info.get('firmware_version') or info.get('version') or '').split('.')
-    if product is None or len(parts) != 3 or not all(part.isdigit() for part in parts):
+    if (verify_declared_role and product is None) or not isinstance(serial_number, str) or len(serial_number) < 4 or len(parts) != 3 or not all(part.isdigit() for part in parts):
         return result
     if tuple(map(int, parts)) < MIN_FIRMWARE:
         result['query_status'] = 'version_unsupported'
@@ -107,7 +108,7 @@ def exchange(driver, timeout=1.0):
                     response = decode(frame)
                     if response['nonce'] != nonce:
                         continue
-                    if response['product_code'] != serial_number[:4] or response['declared_role'] != product.role:
+                    if response['product_code'] != serial_number[:4] or (verify_declared_role and response['declared_role'] != product.role):
                         raise ValueError('角色响应与本次连接的产品身份不一致')
                     result.update(response, query_status='ok')
                     return result

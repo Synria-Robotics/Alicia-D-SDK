@@ -23,13 +23,14 @@ from alicia_d_sdk.utils.logger import logger, hex_print
 class ServoDriver:
     """Robot arm control module"""
 
-    def get_robot_role(self, timeout: float = 1.0) -> Dict:
+    def get_robot_role(self, timeout: float = 1.0, *, verify_declared_role: bool = True) -> Dict:
         """@brief 显式只读查询产品声明角色与固件启动核验角色。
         @param timeout 角色响应等待秒数，不包括后台读取停止时间。
+        @param verify_declared_role 是否沿用旧前缀角色映射核对，默认保留。
         @return 角色、查询状态和核验原因字典；低于6.2.0不发送新查询。
         """
         from . import robot_role
-        return robot_role.exchange(self, timeout)
+        return robot_role.exchange(self, timeout, verify_declared_role=verify_declared_role)
 
     def get_ur_wrist_mount(self, timeout: float = 1.0) -> Dict:
         """@brief 只读查询本次生效与永久保存的腕部安装构型。
