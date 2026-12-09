@@ -70,7 +70,7 @@ def run_mount_configuration(args, *, factory=open_demo_driver, prompt=None, ur_o
             product = get_product_identity(info.get('serial_number'))
             report['serial_number'] = info.get('serial_number')
             if ur_only and (product is None or product.configuration != 'UR'):
-                raise RuntimeError('本入口仅支持已确认的UR产品（ADUS/ADUX/ADUT/ADLU），未发送构型请求')
+                raise RuntimeError('本入口仅支持已确认的UR产品（ADUS/ADUX/ADUT、ADVS/ADVX/ADVT及ADLU），未发送构型请求')
             labels = UR_LABELS if product is not None and product.configuration == 'UR' else LABELS
             if requested is not None:
                 require_supported_mount(driver, requested)
@@ -81,9 +81,14 @@ def run_mount_configuration(args, *, factory=open_demo_driver, prompt=None, ur_o
                 if initial['result_name'] == 'UNSUPPORTED':
                     raise RuntimeError('设备不支持安装构型查询（UNSUPPORTED），未取得生效及已保存构型')
                 raise RuntimeError(f'构型查询失败：{initial}')
-            print(f"本次生效：{labels[initial['active_mount']]}；已保存：{labels[initial['saved_mount']]}")
+            fixed_variant = product is not None and product.ur_variant_flipped
+            if fixed_variant:
+                print(f"本次生效：{labels[initial['active_mount']]}（序列号固定）；"
+                      f"Flash已保存：{labels[initial['saved_mount']]}（不决定V构型）")
+            else:
+                print(f"本次生效：{labels[initial['active_mount']]}；已保存：{labels[initial['saved_mount']]}")
             if (product is not None and product.configuration == 'UR' and product.edition != 'force'
-                    and 'flipped180' in (initial['active_mount'], initial['saved_mount'])):
+                    and not fixed_variant and 'flipped180' in (initial['active_mount'], initial['saved_mount'])):
                 report['configuration_warning'] = '普通UR目前仅提供标准构型；设备返回异型UR配置，请核对设备身份与配置。'
                 print(report['configuration_warning'])
             if initial['reboot_required']:
@@ -93,8 +98,9 @@ def run_mount_configuration(args, *, factory=open_demo_driver, prompt=None, ur_o
             else:
                 report['initial_force_status'] = driver.get_force_status()
                 require_save_ready(report['initial_force_status'])
+                effect = 'V由序列号固定为异型，本次仅保存Flash标志。' if fixed_variant else '重启后生效。'
                 print(f'即将永久保存：{labels[requested]}。请保持POSITION失能和可靠支撑；'
-                      '本操作不移动关节、不调零，重启后生效。')
+                      f'本操作不移动关节、不调零，{effect}')
                 if prompt('按Enter保存一次，其他输入取消：').strip():
                     report['outcome'] = 'cancelled'
                 else:
@@ -115,7 +121,10 @@ def run_mount_configuration(args, *, factory=open_demo_driver, prompt=None, ur_o
                     if not verified['completed'] or verified['saved_mount'] != requested:
                         raise RuntimeError(f'Flash回读未确认：{verified}')
                     report['outcome'] = 'saved_verified'
-                    print('构型已保存并回读确认。请保持承托并重新上电，新构型将在启动时生效。')
+                    if fixed_variant:
+                        print('Flash标志已保存并回读确认；V构型仍由序列号固定，无需为此重新上电。')
+                    else:
+                        print('构型已保存并回读确认。请保持承托并重新上电，新构型将在启动时生效。')
         except (Exception, KeyboardInterrupt) as exc:
             code = 130 if isinstance(exc, KeyboardInterrupt) else 1
             report.update(outcome='failed', error=f'{type(exc).__name__}: {exc}')

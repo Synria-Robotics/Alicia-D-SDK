@@ -510,9 +510,10 @@ python 16_demo_fault_recovery.py
 UR teaching-arm mounting configuration: query by default; save only with an explicit argument.
 
 - `current`: standard UR; `flipped180`: alternate UR, with the wrist rotated 180 degrees around the J3-to-J4 line.
-- Displays active and saved configurations separately, with a restart notice when they differ.
-- ADUT/ADLU force variants can save once after manual confirmation in disabled POSITION, with six-axis capability ready and no fault; readback verifies the result.
-- ADUS/ADUX ordinary UR products currently have only the standard configuration and cannot save. HLS supports read-only queries; unsupported devices report failure rather than inventing a result.
+- Displays active and Flash-saved configurations separately. Pending U/ADLU changes require restart; V configurations are fixed independently of old Flash flags.
+- ADUT/ADLU force variants retain both mount options and can save once after manual confirmation in disabled POSITION, with six-axis capability ready and no fault; readback verifies the result, effective after restart.
+- ADVS/ADVX/ADVT fix the alternate UR configuration through the V identity. Real Flash fields are displayed, but old flags do not cause a restart notice. Only ADVT may save flipped180; saving current is not supported.
+- ADUS/ADUX and ADVS/ADVX cannot save. HLS supports read-only queries; unsupported devices report failure rather than inventing a result. New V products require matching firmware and SDK support.
 - Non-UR and unknown identities send no mounting request. The tool does not move, calibrate, change mode, disable outputs, or restart the arm.
 - Leave `--port` empty for discovery. `--dry-run` previews without connecting. `--output` selects a new JSON report; the default is under `outputs/mount/`.
 

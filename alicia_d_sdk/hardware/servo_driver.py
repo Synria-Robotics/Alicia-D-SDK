@@ -39,7 +39,7 @@ class ServoDriver:
         return mount_configuration.exchange(self, timeout=timeout)
 
     def set_ur_wrist_mount(self, mount: str, timeout: float = 5.0) -> Dict:
-        """@brief 确认POSITION失能后永久保存构型一次，重启后生效；超时不自动重发。
+        """@brief 确认POSITION失能后保存一次；旧U重启生效，V固定异型；超时不重发。
         @param mount 安装构型标识current或flipped180；翻转使用固定几何变换。
         @param timeout 本次等待上限，单位s；超时不代表设备动作已撤销。
         @return 保存事务结果及读回字段；completed为真才表示请求确认完成。

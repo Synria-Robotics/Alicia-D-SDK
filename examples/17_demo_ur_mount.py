@@ -1,6 +1,6 @@
 ## @file
 ## @brief UR示教臂安装构型：默认只读查询，显式参数确认后保存。
-"""17号UR安装构型：current为标准UR，flipped180为异型UR；保存后重新上电生效。"""
+"""17号UR安装构型：current为标准UR，flipped180为异型UR；V代码固定异型，旧U保存后重启生效。"""
 import argparse
 from pathlib import Path
 import sys
@@ -21,7 +21,7 @@ def main(argv=None):
     connection = parser.add_argument_group('连接')
     connection.add_argument('--port', default=PORT, help='留空自动扫描D系列串口，连接后核验UR产品身份')
     operation = parser.add_argument_group('构型：默认只读查询')
-    operation.add_argument('--set-mount', choices=('current', 'flipped180'), help='确认后永久保存；current=标准UR，flipped180=异型UR，仅限满足条件的UR力控款')
+    operation.add_argument('--set-mount', choices=('current', 'flipped180'), help='确认后永久保存；U/ADLU力控允许两种安装，V力控仅允许flipped180，非力控不允许保存')
     operation.add_argument('--dry-run', action='store_true', help='仅打印操作配置，不连接设备或保存')
     recording = parser.add_argument_group('记录')
     recording.add_argument('--output', type=Path, default=OUTPUT_PATH, help='JSON记录路径，不覆盖；默认放仓库outputs/mount/')

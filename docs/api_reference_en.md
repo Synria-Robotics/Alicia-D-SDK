@@ -355,11 +355,11 @@ Mode, current source and torque enable are independent. Validate measured-curren
 
 - `get_ur_wrist_mount(timeout=1.0) -> Dict`
 
-  Call explicitly on the connected `robot.servo_driver`. Returns `active_mount` (this boot), `saved_mount` (Flash), `raw_saved_flag`, and `reboot_required`; check `completed` and `result_name` first. For UR products, `current` means standard UR and `flipped180` means alternate UR. This reads configuration rather than detecting physical installation.
+  Call explicitly on the connected `robot.servo_driver`. Returns `active_mount` (this boot), `saved_mount` (Flash), `raw_saved_flag`, and `reboot_required`; check `completed` and `result_name` first. For UR products, `current` means standard UR and `flipped180` means alternate UR. V codes (ADVS/ADVX/ADVT) fix the alternate configuration; existing U/ADLU devices retain Flash-based selection. This does not probe physical installation. V responses preserve the real Flash fields without reporting a restart requirement caused by an old flag. A successful V response reporting a standard active mount is rejected as a mismatch.
 
 - `set_ur_wrist_mount(mount, timeout=5.0) -> Dict`
 
-  Saves once for the next restart. UR saving requires ADUT/ADLU plus actual six-axis force capability, disabled POSITION, and board readiness. Ordinary ADUS/ADUX cannot save. Check state and confirm the operation before calling, then query readback. A timeout never triggers an automatic retry and does not prove Flash was unchanged.
+  Saves once. ADUT/ADLU allow either mount, effective after restart. ADVT only allows flipped180; its active mount is fixed by the V identity, so saving does not require a restart. Saving still requires actual six-axis force capability, disabled POSITION, and board readiness. ADUS/ADUX and ADVS/ADVX cannot save. Check state and confirm the operation before calling, then query readback. A timeout never triggers an automatic retry and does not prove Flash was unchanged. V products require firmware and SDK builds supporting the new codes.
 
 These are existing `ServoDriver` methods; no same-name wrapper is added to `SynriaRobotAPI`. The transaction owns the serial connection, pauses and restores the reader, and clears received input. Use it explicitly once, outside high-frequency target sending or state polling. Demo: `python examples/17_demo_ur_mount.py`; add `--set-mount current|flipped180` to save. Unsupported queries report failure.
 

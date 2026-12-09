@@ -362,11 +362,11 @@ print(roles['declared_role'], roles['confirmed_role'], roles['query_status'])
 
 - `get_ur_wrist_mount(timeout=1.0) -> Dict`
 
-  在已连接的`robot.servo_driver`上显式调用。返回`active_mount`（本次生效）、`saved_mount`（Flash保存）、`raw_saved_flag`及`reboot_required`；先检查`completed`和`result_name`。UR产品中`current`为标准UR，`flipped180`为异型UR；不表示自动识别机械安装。
+  在已连接的`robot.servo_driver`上显式调用。返回`active_mount`（本次生效）、`saved_mount`（Flash保存）、`raw_saved_flag`及`reboot_required`；先检查`completed`和`result_name`。UR产品中`current`为标准UR，`flipped180`为异型UR。V代码（ADVS/ADVX/ADVT）固定异型；旧U及ADLU继续按Flash标志运行，不探测机械安装。V仍返回真实Flash值，但不因旧标志与实际构型不同而提示重启；若成功响应的实际构型不是异型，则报告不匹配，不伪造成功。
 
 - `set_ur_wrist_mount(mount, timeout=5.0) -> Dict`
 
-  单次永久保存，重启后生效。UR保存限ADUT／ADLU且需满足板端六轴力控、POSITION失能及就绪条件；ADUS／ADUX普通UR不开放保存。调用者应先核验状态并确认操作，保存后查询回读；超时不自动重发，不代表Flash未改变。
+  单次永久保存。ADUT／ADLU可保存两种构型，重启后生效；ADVT仅可保存flipped180，实际构型始终由V身份决定，无需为此重启。保存仍需满足板端六轴力控、POSITION失能及就绪条件；ADUS／ADUX、ADVS／ADVX不开放保存。调用者应先核验状态并确认操作，保存后查询回读；超时不自动重发，不代表Flash未改变。V产品需配套支持该代码的固件及SDK。
 
 以上是已有`ServoDriver`方法，高层`SynriaRobotAPI`不新增同名包装。构型事务独占串口，暂停并恢复后台读取且清理接收缓存；适用于显式一次性操作，不放入高频目标发送或状态刷新循环。入口示例：`python examples/17_demo_ur_mount.py`；显式保存加`--set-mount current|flipped180`。设备不支持查询时报告失败。
 

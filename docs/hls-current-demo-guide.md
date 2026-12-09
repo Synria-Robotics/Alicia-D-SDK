@@ -30,7 +30,7 @@ python examples/14_demo_current_control.py
 
 ### 安装构型
 
-独立入口17号默认只查询，显式`--set-mount`才保存。UR显示`current＝标准UR`、`flipped180＝异型UR`；分别显示本次生效、已保存及待重新上电状态。ADUS／ADUX普通UR目前均为标准构型，不开放保存；不支持查询的设备明确报告失败。UR标签只用于已确认的UR产品，ALOHA／ARX保留通用安装构型名称。13号原有参数继续可用。
+独立入口17号默认只查询，显式`--set-mount`才保存。UR显示`current＝标准UR`、`flipped180＝异型UR`。ADVS／ADVX／ADVT由V身份固定异型，真实Flash值不决定其构型，也不因旧值提示重启；旧U及ADLU保留原配置行为。ADUS／ADUX、ADVS／ADVX不开放保存；不支持查询的设备明确报告失败。UR标签只用于已确认的UR产品，ALOHA／ARX保留通用安装构型名称。13号原有参数继续可用，新V产品需配套固件及SDK。
 
 ```bash
 python examples/17_demo_ur_mount.py
@@ -38,7 +38,7 @@ python examples/17_demo_ur_mount.py --set-mount flipped180
 python examples/17_demo_ur_mount.py --set-mount current --dry-run
 ```
 
-`--get-mount`只读查询当前生效与已保存的构型。使用`--set-mount current`或`--set-mount flipped180`时，先托稳整臂、停止补偿并确认POSITION失能，再按提示保存，重启后生效。flipped180保存要求ADUT/ADLU力控身份。ADWT/ADLW、ADLT及实际检测为力控的ADLS/ADLX仅支持保存current。非力控产品不保存补偿安装标志，只读查询仍保留。翻转配置表示机械安装变化，不是把关节角度加180°，也不会执行调零。保存只发送一次并核验回读；超时后先查询，不重复保存。生效构型与已保存构型不一致时，窗口禁止启动补偿并提示重新上电。
+`--get-mount`只读查询当前生效与已保存的构型。保存前先托稳整臂、停止补偿并确认POSITION失能，再按提示单次保存并回读。ADUT/ADLU可保存current或flipped180，重启后生效；ADVT只能保存flipped180，其构型始终固定，无需为此重启。ADWT/ADLW、ADLT及实际检测为力控的ADLS/ADLX仅支持保存current。非力控产品不保存补偿安装标志，只读查询仍保留。翻转配置不是把关节角度加180°，也不会执行调零。超时后先查询，不重复保存。窗口依据`reboot_required`阻止未生效配置启动补偿，V的旧Flash值不触发该限制。
 
 ```bash
 python examples/13_demo_gravity_compensation.py --get-mount
@@ -95,4 +95,4 @@ python examples/14_demo_current_control.py --csv outputs/current/run.csv --outpu
 
 完整参数见[示例说明](examples.md)，API语义见[API参考](api_reference.md)。
 
-力控写入适用于ADLT、ADUT/ADWT及别名ADLU/ADLW，以及完整六轴HLS的ADLS/ADLX。ADLT使用ALOHA/current；SDK允许ALOHA候选提交请求，固件依据实际六轴能力和运行状态返回成功或拒绝；普通位置、速度及调零按实际舵机协议处理。
+力控写入适用于ADLT、ADUT/ADVT/ADWT及别名ADLU/ADLW，以及完整六轴HLS的ADLS/ADLX。ADVT固定UR/flipped180，ADVS/ADVX不开放力控；ADLT使用ALOHA/current。SDK允许ALOHA候选提交请求，固件依据实际六轴能力和运行状态返回成功或拒绝；普通位置、速度及调零按实际舵机协议处理。

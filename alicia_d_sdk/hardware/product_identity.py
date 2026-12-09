@@ -10,6 +10,7 @@ class ProductIdentity:
     role: str
     configuration: str
     edition: str
+    ur_variant_flipped: bool = False  ##< @brief V代码固定异型UR；默认保留既有安装配置行为。
 
     @property
     def is_force(self):
@@ -27,10 +28,12 @@ class ProductIdentity:
     def supports_mount(self, mount):
         """@brief 判断产品是否支持保存指定安装构型。
         @param mount current或flipped180，实际保存还需通过板端能力与状态检查。
-        @return UR力控允许两种安装，ARX及ALOHA候选仅允许current；实际力控结果由固件核验。
+        @return U/ADLU力控允许两种安装，V力控仅允许flipped180，ARX及ALOHA候选仅允许current；实际力控由固件核验。
         """
         if not self.supports_force_requests:
             return False
+        if self.ur_variant_flipped:
+            return mount == 'flipped180'
         return mount == 'current' or (
             mount == 'flipped180' and self.configuration == 'UR' and self.edition == 'force')
 
@@ -45,6 +48,9 @@ _PRODUCTS = {
     'ADUS': ProductIdentity('Alicia-D', 'leader', 'UR', 'standard'),
     'ADUX': ProductIdentity('Alicia-D', 'leader', 'UR', 'power'),
     'ADUT': ProductIdentity('Alicia-D', 'leader', 'UR', 'force'),
+    'ADVS': ProductIdentity('Alicia-D', 'leader', 'UR', 'standard', ur_variant_flipped=True),
+    'ADVX': ProductIdentity('Alicia-D', 'leader', 'UR', 'power', ur_variant_flipped=True),
+    'ADVT': ProductIdentity('Alicia-D', 'leader', 'UR', 'force', ur_variant_flipped=True),
     'ADLU': ProductIdentity('Alicia-D', 'leader', 'UR', 'force'),
     'ADWS': ProductIdentity('Alicia-D', 'leader', 'ARX', 'standard'),
     'ADAS': ProductIdentity('Alicia-D', 'leader', 'ARX', 'standard'),

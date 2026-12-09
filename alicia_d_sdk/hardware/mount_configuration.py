@@ -57,7 +57,7 @@ def require_supported_mount(driver, mount):
     info = getattr(driver.serial_comm, 'version_info', None) or {}
     product = get_product_identity(info.get('serial_number'))
     if product is None or not product.supports_mount(mount):
-        raise ValueError('产品身份未确认或不支持该安装构型；ALOHA需实际力控能力，翻转仅支持ADUT/ADLU')
+        raise ValueError('产品身份未确认或不支持该安装构型；U/ADLU力控支持两种安装，V力控固定异型，ALOHA需实际力控能力')
 
 
 def exchange(driver, *, mount=None, timeout=1., clock=time.monotonic, sleep=time.sleep):
@@ -93,6 +93,13 @@ def exchange(driver, *, mount=None, timeout=1., clock=time.monotonic, sleep=time
                 if response is not None and len(response) >= 6 and bytes(response[1:3]) == b'\x06\x27':
                     parsed = status(response)
                     if parsed['nonce'] == nonce and parsed['action'] == action:
+                        info = getattr(driver.serial_comm, 'version_info', None) or {}
+                        product = get_product_identity(info.get('serial_number'))
+                        if parsed['completed'] and product is not None and product.ur_variant_flipped:
+                            if parsed['active_mount'] != 'flipped180':
+                                raise ValueError('V产品应固定使用异型UR；板端生效构型不符，请核对配套固件')
+                            # Flash字段仍保留原值；V重启后也由产品身份决定构型。
+                            parsed['reboot_required'] = False
                         return parsed
                 sleep(.002)
             raise TimeoutError('构型查询/保存响应超时；固件可能不支持06/27；勿自动重发保存')
