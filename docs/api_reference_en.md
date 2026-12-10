@@ -353,6 +353,10 @@ Mode, current source and torque enable are independent. Validate measured-curren
 
 #### UR Mounting Configuration:
 
+V-product recognition (ADVS/ADVX/ADVT) and fixed alternate geometry require firmware >=6.2.1 and the updated SDK. The existing 07/00 role query still requires firmware >=6.2.0.
+
+The SDK checks the handshake version for V products on each connection. Below 6.2.1 or with an unconfirmed version, diagnostic queries, explicit torque-off, current/gravity stop, and return to POSITION remain available. Position/current/HOLD targets, enabling output, starting gravity/teleop, profile selection, mount saves, permanent zero calibration, and fault-isolation recovery are blocked. Query support depends on the actual response. Rejected low-level sends return False; current/gravity transactions and mount-save prechecks raise ValueError. This check adds no queries, retries, or arrival waits. Existing U/ADLU and other products retain their previous behaviour.
+
 - `get_ur_wrist_mount(timeout=1.0) -> Dict`
 
   Call explicitly on the connected `robot.servo_driver`. Returns `active_mount` (this boot), `saved_mount` (Flash), `raw_saved_flag`, and `reboot_required`; check `completed` and `result_name` first. For UR products, `current` means standard UR and `flipped180` means alternate UR. V codes (ADVS/ADVX/ADVT) fix the alternate configuration; existing U/ADLU devices retain Flash-based selection. This does not probe physical installation. V responses preserve the real Flash fields without reporting a restart requirement caused by an old flag. A successful V response reporting a standard active mount is rejected as a mismatch.

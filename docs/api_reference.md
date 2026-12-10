@@ -360,6 +360,10 @@ print(roles['declared_role'], roles['confirmed_role'], roles['query_status'])
 
 #### UR安装构型：
 
+V产品（ADVS/ADVX/ADVT）识别与固定异型构型要求固件>=6.2.1及配套SDK；原有07/00角色查询的固件要求仍为>=6.2.0。
+
+SDK依据同次连接握手版本限制V产品：低于6.2.1或版本未确认时，保留诊断查询、显式失能、停止电流／补偿及返回POSITION；禁止位置／电流／HOLD目标、使能、开启补偿／遥操、选择模型、保存构型、永久调零及故障隔离恢复。查询是否可用以实际响应为准。底层发送被拒绝时返回False，电流／补偿事务及构型保存预检抛出ValueError。此检查不增加查询、重试或到位等待；旧U／ADLU及其他产品沿用既有行为。
+
 - `get_ur_wrist_mount(timeout=1.0) -> Dict`
 
   在已连接的`robot.servo_driver`上显式调用。返回`active_mount`（本次生效）、`saved_mount`（Flash保存）、`raw_saved_flag`及`reboot_required`；先检查`completed`和`result_name`。UR产品中`current`为标准UR，`flipped180`为异型UR。V代码（ADVS/ADVX/ADVT）固定异型；旧U及ADLU继续按Flash标志运行，不探测机械安装。V仍返回真实Flash值，但不因旧标志与实际构型不同而提示重启；若成功响应的实际构型不是异型，则报告不匹配，不伪造成功。

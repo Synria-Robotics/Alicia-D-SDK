@@ -507,6 +507,10 @@ python 16_demo_fault_recovery.py
 
 ### 17. `17_demo_ur_mount.py`
 
+V-product recognition and fixed alternate geometry require firmware >=6.2.1 and the updated SDK. Existing U/ADLU devices retain their previous interface requirements.
+
+For V products with a handshake version below 6.2.1 or an unconfirmed version, the SDK retains diagnostic queries, torque-off, current/gravity stop, and return to POSITION. Targets, output enable, gravity/teleop start, profile selection, mount saves, permanent zero calibration, and fault-isolation recovery are blocked. Queries still require device support; their responses do not override the version requirement, and control commands are never automatically replayed.
+
 UR teaching-arm mounting configuration: query by default; save only with an explicit argument.
 
 - `current`: standard UR; `flipped180`: alternate UR, with the wrist rotated 180 degrees around the J3-to-J4 line.

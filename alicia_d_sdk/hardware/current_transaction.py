@@ -46,7 +46,8 @@ class CurrentTransaction:
         if trace is not None and not callable(trace):
             raise ValueError("trace must be callable")
         info = getattr(self.serial_comm, 'version_info', None) or {}
-        require_product_request(info.get('serial_number'), outgoing)
+        require_product_request(info.get('serial_number'), outgoing,
+                                firmware_version=info.get('firmware_version') or info.get('version'))
         trace_errors = []
 
         def record(direction, frame):

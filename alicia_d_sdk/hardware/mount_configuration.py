@@ -6,7 +6,7 @@ import struct
 import time
 
 from .force_protocol import frame, payload
-from .product_identity import get_product_identity
+from .product_identity import get_product_identity, require_product_request
 
 ## @brief 永久保存的固定腕部翻转构型标志值。
 FLIPPED_FLAG = 0x55524631
@@ -58,6 +58,8 @@ def require_supported_mount(driver, mount):
     product = get_product_identity(info.get('serial_number'))
     if product is None or not product.supports_mount(mount):
         raise ValueError('产品身份未确认或不支持该安装构型；U/ADLU力控支持两种安装，V力控固定异型，ALOHA需实际力控能力')
+    require_product_request(info.get('serial_number'), request(1, 0, mount),
+                            firmware_version=info.get('firmware_version') or info.get('version'))
 
 
 def exchange(driver, *, mount=None, timeout=1., clock=time.monotonic, sleep=time.sleep):

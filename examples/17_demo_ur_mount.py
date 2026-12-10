@@ -1,6 +1,6 @@
 ## @file
 ## @brief UR示教臂安装构型：默认只读查询，显式参数确认后保存。
-"""17号UR安装构型：current为标准UR，flipped180为异型UR；V代码固定异型，旧U保存后重启生效。"""
+"""17号UR安装构型：current为标准UR，flipped180为异型UR；V需固件>=6.2.1并固定异型，旧U保存后重启生效。"""
 import argparse
 from pathlib import Path
 import sys

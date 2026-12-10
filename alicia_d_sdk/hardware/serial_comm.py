@@ -135,7 +135,8 @@ class SerialComm:
                 # Convert to byte array
                 info = getattr(self, 'version_info', None) or {}
                 try:
-                    require_product_request(info.get('serial_number'), data)
+                    require_product_request(info.get('serial_number'), data,
+                                            firmware_version=info.get('firmware_version') or info.get('version'))
                 except ValueError as error:
                     logger.warning(str(error))
                     return False
