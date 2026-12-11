@@ -451,3 +451,13 @@ SDK 集成了 [RoboCore](https://github.com/Synria-Robotics/RoboCore) 库，提�
 ---
 
 如需更多细节，请参考源码文档或查看 `logs/` 下日志文件输出。
+
+### 握把个性化配置（06/29）
+
+`get_grip_configuration(timeout=1.0)`只读查询；`set_grip_configuration(right_button_gravity, remote_force, timeout=5.0)`一次保存两项布尔偏好，两者均可在robot及robot.servo_driver上调用。新接口从6.2.1提供，旧固件无有效响应时报告超时，不尝试保存；不修改旧API签名或控制发送流程。
+
+实际力控臂默认两项均开启：右键重力偏好开启时，灯亮启用重力补偿、灯灭退出并返回POSITION失能，远端力偏好即使开启也静默。将右键重力偏好关闭后，右键改为位置锁定，远端力按其自身偏好决定是否许可。位置锁定优先，解锁后仅接受新的远端样本。标准产品只有同步和锁定，不开放保存力控偏好。左键同步不清除本机补偿或锁定；双击、长按不配置功能，主控忽略特殊态。
+
+返回字典包含`completed/result_name`、`force_capable`、`active_flags/saved_flags/effective_flags`、`right_button_function`、`remote_force_allowed/remote_force_muted`及两个原始Flash字。flags的bit0为右键重力、bit1为远端力；许可字段不表示电机已启用。
+
+保存前须关闭两键、停止补偿并保持POSITION失能和空闲。保存成功立即生效、不自动出力；BUSY表示前置不满足，FLASH_ERROR表示保存或核验失败。超时不代表未写入，只查询复核、不重发。V型号仍要求固件>=6.2.1才允许写入；旧版诊断连接仅放行合法06/29只读查询。

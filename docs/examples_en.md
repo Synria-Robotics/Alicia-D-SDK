@@ -26,7 +26,8 @@ examples/
 ├── 13_demo_gravity_compensation.py      # Gravity compensation
 ├── 14_demo_current_control.py           # Current control
 ├── 16_demo_fault_recovery.py            # J1 fault recovery
-└── 17_demo_ur_mount.py                  # UR mounting query and save
+├── 17_demo_ur_mount.py                  # UR mounting query and save
+└── 18_demo_grip_config.py               # Grip preferences / 握把Flash配置
 ```
 
 ## 📜 Example List
@@ -551,3 +552,15 @@ Support the arm, stop compensation, and confirm disabled POSITION before saving.
 
 - **Sampling**: `--sample_hz` defaults to 200.0 Hz in demo 08.
 - **Mode**: manual records key points; auto samples continuously; replay_only plays a saved motion.
+
+### 18. `18_demo_grip_config.py`
+
+Queries grip Flash preferences by default; explicit options request a confirmed single save. This is a new use of number 18, not a restored current experiment.
+
+```bash
+python examples/18_demo_grip_config.py --port COM120
+python examples/18_demo_grip_config.py --port COM120 --right-button lock
+python examples/18_demo_grip_config.py --port COM120 --right-button gravity --remote-force on
+```
+
+Unspecified preferences retain their current values. Saving requires both buttons off, disabled POSITION, and an idle controller; the tool never stops or restores output automatically. Both preferences default on, with right-button gravity muting remote force. Position locking takes priority over remote force, and the two forces are not summed. A confirmed save takes effect immediately without a restart. Older firmware lacking the interface reports failure. Query, save, and readback share one connection; saves are never retried. Records go to outputs/grip/. Use --dry-run without connecting, or --output for a new JSON file.

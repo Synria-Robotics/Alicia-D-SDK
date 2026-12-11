@@ -113,6 +113,22 @@ class SynriaRobotAPI:
 
     # ==================== Get Robot Information ====================
 
+    def get_grip_configuration(self, timeout: float = 1.0) -> Dict:
+        """@brief 只读查询握把Flash偏好和实际许可。
+        @param timeout 正数响应等待秒数。
+        @return 固件查询结果，不改变出力。
+        """
+        return self.servo_driver.get_grip_configuration(timeout=timeout)
+
+    def set_grip_configuration(self, right_button_gravity: bool, remote_force: bool, timeout: float = 5.0) -> Dict:
+        """@brief 单次保存两项偏好；两键关闭、POSITION失能后立即生效。
+        @param right_button_gravity True重力，False锁定。
+        @param remote_force 远端力许可；重力偏好优先。
+        @param timeout 正数保存等待秒数；不自动重发。
+        @return 板端实际保存结果，不代表已启用任何输出。
+        """
+        return self.servo_driver.set_grip_configuration(right_button_gravity, remote_force, timeout=timeout)
+
     def get_robot_role(self, timeout: float = 1.0) -> Dict:
         """@brief 显式查询声明与固件确认角色，不改写旧robot_type缓存。
         @param timeout 角色响应等待秒数，不包括后台读取停止时间。

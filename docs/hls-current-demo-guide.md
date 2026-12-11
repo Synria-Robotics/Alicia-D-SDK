@@ -98,3 +98,10 @@ python examples/14_demo_current_control.py --csv outputs/current/run.csv --outpu
 完整参数见[示例说明](examples.md)，API语义见[API参考](api_reference.md)。
 
 力控写入适用于ADLT、ADUT/ADVT/ADWT及别名ADLU/ADLW，以及完整六轴HLS的ADLS/ADLX。ADVT固定UR/flipped180，ADVS/ADVX不开放力控；ADLT使用ALOHA/current。SDK允许ALOHA候选提交请求，固件依据实际六轴能力和运行状态返回成功或拒绝；普通位置、速度及调零按实际舵机协议处理。
+
+
+## 握把个性化配置
+
+18号默认查询两个Flash偏好，显式`--right-button gravity|lock`和`--remote-force on|off`才保存；未指定项保留当前值。实际力控版默认重力偏好与远端力均开，但重力偏好优先，远端力静默；关闭重力偏好后右键锁定，远端力按自身偏好许可。锁定优先，解锁只接收新样本，不叠加两种力。普通版仅同步和锁定。左键不再清除本机补偿或锁定，双击及长按不配置功能。
+
+保存前关闭两键、停止补偿、保持POSITION失能并等待控制空闲。工具不自动失能或恢复输出；单次保存并回读成功后立即生效，无需重启。旧固件接口不支持时拒绝保存；记录位于outputs/grip/。使用方式见[示例说明](examples.md)。

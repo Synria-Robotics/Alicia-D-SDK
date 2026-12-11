@@ -452,3 +452,13 @@ Note: the SDK defaults to the `cpp` backend, while `numpy` and `torch` remain av
 ---
 
 For more details, please refer to the source code documentation or check the log files in the `logs/` directory.
+
+### Grip preferences (06/29)
+
+`get_grip_configuration(timeout=1.0)` queries without changing output. `set_grip_configuration(right_button_gravity, remote_force, timeout=5.0)` saves both Boolean preferences once. Both methods are available on robot and robot.servo_driver. This interface is provided from firmware 6.2.1; an older firmware without a valid reply times out and is never sent a save. Existing API signatures and streaming sends are unchanged.
+
+Actual force-capable arms default to both preferences enabled. The right-button gravity preference takes priority: the illuminated right button enables gravity compensation, turning it off returns to disabled POSITION, and remote force remains muted even when its preference is enabled. Disable the gravity preference to use the right button for position locking; remote-force permission then follows its own preference. Locking takes priority, and unlocking only accepts fresh remote samples. Standard products retain synchronization and position locking and cannot save force preferences. Left-button synchronization preserves local compensation/locking. Double-click and long-press states are ignored by the main controller.
+
+Results include completed/result_name, force_capable, active_flags/saved_flags/effective_flags, right_button_function, remote_force_allowed/remote_force_muted, and both raw Flash words. Flag bit0 is right-button gravity and bit1 is remote force; permission does not mean motor output is enabled.
+
+Saving requires both buttons off, disabled POSITION, no compensation, and an idle controller. A confirmed save takes effect immediately without enabling output. BUSY indicates unmet preconditions; FLASH_ERROR indicates a write or verification failure. A timeout never triggers a save retry; query to verify. V-product writes still require firmware >=6.2.1; older diagnostic connections only permit the exact read-only 06/29 query.

@@ -52,6 +52,8 @@ def _is_v_diagnostic_request(data):
         return len(payload) == 5 and payload[:3] == b'\xa5\x02\x00'
     if function == 0x26:
         return len(payload) == 6 and payload[0] == 1
+    if function == 0x29:
+        return len(payload) == 7 and payload[:2] == b"\x01\x00" and payload[6] == 0
     if function == 0x27:
         return len(payload) == 7 and payload[:2] == b'\x01\x00' and payload[6] == 0
     return False
@@ -165,6 +167,8 @@ def require_product_request(serial_number, data, *, firmware_version=None):
         force_write = len(payload) >= 5 and payload[:3] == b'\xa5\x02\x01'
     elif command == 5 and function == 1:
         force_write = payload == b'\x01'
+    elif command == 6 and function == 0x29 and len(payload) == 7 and payload[:2] == b'\x01\x01':
+        force_write = True
     elif command == 6 and function == 0x27 and len(payload) == 7 and payload[:2] == b'\x01\x01':
         mount = {0: 'current', 1: 'flipped180'}.get(payload[6])
         if product is None or not product.supports_mount(mount):

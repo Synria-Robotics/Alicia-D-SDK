@@ -26,7 +26,8 @@ examples/
 ├── 13_demo_gravity_compensation.py      # 重力补偿
 ├── 14_demo_current_control.py           # 电流控制
 ├── 16_demo_fault_recovery.py            # J1故障恢复
-└── 17_demo_ur_mount.py                  # UR构型查询与保存
+├── 17_demo_ur_mount.py                  # UR构型查询与保存
+└── 18_demo_grip_config.py               # Grip preferences / 握把Flash配置
 ```
 
 ## 📜 例程列表
@@ -551,3 +552,15 @@ python 17_demo_ur_mount.py --set-mount flipped180 --dry-run
 
 - **采样频率**：08号`--sample_hz`默认200.0 Hz。
 - **模式**：manual记录关键点，auto连续采样，replay_only回放已有动作。
+
+### 18. `18_demo_grip_config.py`
+
+握把Flash偏好配置：默认只查询，显式参数才经人工确认保存。此18号为新用途，不恢复历史电流实验。
+
+```bash
+python examples/18_demo_grip_config.py --port COM120
+python examples/18_demo_grip_config.py --port COM120 --right-button lock
+python examples/18_demo_grip_config.py --port COM120 --right-button gravity --remote-force on
+```
+
+未指定项保留当前值；保存要求关闭两键、POSITION失能且空闲，不自动停止或恢复输出。默认两项偏好均开启，右键重力优先使远端力静默；锁定优先于远端力，不叠加两种力。保存成功立即生效，无需重启；不支持新接口的旧固件明确报告失败。查询、保存和回读使用同一连接，超时不重发保存；记录集中到`outputs/grip/`。`--dry-run`不连接设备，`--output`指定不覆盖的JSON路径。

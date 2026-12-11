@@ -23,6 +23,24 @@ from alicia_d_sdk.utils.logger import logger, hex_print
 class ServoDriver:
     """Robot arm control module"""
 
+    def get_grip_configuration(self, timeout: float = 1.0) -> Dict:
+        """@brief 只读查询右键功能、远端力偏好及实际许可，旧固件无响应时报超时。
+        @param timeout 正数响应等待秒数。
+        @return 配置查询结果，不使能或改变模式。
+        """
+        from . import grip_configuration
+        return grip_configuration.exchange(self, timeout=timeout)
+
+    def set_grip_configuration(self, right_button_gravity: bool, remote_force: bool, timeout: float = 5.0) -> Dict:
+        """@brief 确认实际力控能力后单次保存，要求两键关闭、POSITION失能且空闲。
+        @param right_button_gravity True重力补偿，False位置锁定。
+        @param remote_force 远端力Flash许可；重力偏好开启时静默。
+        @param timeout 正数保存等待秒数；超时不重发，不自动恢复输出。
+        @return 板端实际保存结果；成功后立即生效，失败须查询核验。
+        """
+        from . import grip_configuration
+        return grip_configuration.save(self, right_button_gravity, remote_force, timeout)
+
     def get_robot_role(self, timeout: float = 1.0) -> Dict:
         """@brief 显式只读查询产品声明角色与固件启动核验角色。
         @param timeout 角色响应等待秒数，不包括后台读取停止时间。

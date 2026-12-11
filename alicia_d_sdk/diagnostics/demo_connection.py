@@ -3,7 +3,7 @@
 import time
 
 REQUIRED_DEMO_FIRMWARE = '6.1.9'  ##< @brief 兼容提示使用的最低已支持版本。
-SUPPORTED_DEMO_FIRMWARE = ('6.1.9', '6.2.0')  ##< @brief 现有GUI明确支持的版本。
+SUPPORTED_DEMO_FIRMWARE = ('6.1.9', '6.2.0', '6.2.1')  ##< @brief 现有GUI明确支持的版本。
 
 
 def check_demo_firmware(driver, timeout=1., *, clock=time.monotonic, sleep=time.sleep):
